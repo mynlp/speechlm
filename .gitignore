@@ -16,4 +16,4 @@ wheels/
 speechlm/libri-light/
 
 # type stabs (automatically created via pylance)
-# typings/
+typings/
