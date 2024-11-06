@@ -14,6 +14,7 @@ wheels/
 
 # Experiment-related files
 speechlm/libri-light/
+scripts/
 
 # type stabs (automatically created via pylance)
 typings/

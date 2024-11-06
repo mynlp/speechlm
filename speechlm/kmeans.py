@@ -3,6 +3,7 @@ Train kmeans model for each setting.
 """
 
 import argparse
+import os
 import pickle
 from logging import Logger
 from pathlib import Path
@@ -113,15 +114,15 @@ def assert_nan_inf(x: torch.Tensor, audio_id: str):
 
 def get_embeddings(
     setting: str,
-    ssl_name: str,
+    ssl_model: str,
     audio_root_path: str,
     boundary_root_path: str,
     layer: int,
 ) -> dict[Path, torch.Tensor]:
-    if ssl_name == "hubert":
+    if ssl_model == "hubert":
         bundle = torchaudio.pipelines.HUBERT_BASE
     else:
-        # TBD: set `bundle` conditioned on given ssl_name
+        # TBD: set `bundle` conditioned on given ssl_model
         bundle = torchaudio.pipelines.WAV2VEC2_BASE
     cuda = torch.device("cuda")
     model = bundle.get_model()
@@ -129,13 +130,13 @@ def get_embeddings(
     # dict[audio_path, features]
     boundary_level_features_dict: dict[Path, torch.Tensor] = {}
     with torch.no_grad():
-        for audio_path in tqdm(list(Path(audio_root_path).glob("*.wav"))):
+        for audio_path in tqdm(list(Path(audio_root_path).glob("**/*.flac"))):
             waveform, _ = torchaudio.load(audio_path)
             waveform = waveform.to(cuda)
             features, _ = model.extract_features(waveform)
             assert_nan_inf(features[layer - 1], audio_path.stem)
             if setting == "pure":
-                boundary_level_features = features
+                boundary_level_features = features[layer - 1][0]
             else:
                 boundary_path = generate_aligned_path(
                     boundary_root_path, audio_root_path, audio_path
@@ -161,7 +162,7 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     logger.info(f"Extracting {args.setting} embeddings...")
     X_dict = get_embeddings(
         args.setting,
-        args.ssl_name,
+        args.ssl_model,
         args.audio_path,
         args.boundary_path,
         args.layer,
@@ -188,7 +189,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
     logger.info("Extracting phoneme-level embeddings...")
     X_dict = get_embeddings(
         args.setting,
-        args.ssl_name,
+        args.ssl_model,
         args.audio_path,
         args.boundary_path,
         args.layer,
@@ -215,15 +216,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "mode",
-        help="display a square of a given number",
+        help="choose mode (train or inference)",
         default="train",
-        choises=["train", "inference"],
+        choices=["train", "inference"],
     )
     parser.add_argument(
         "--setting",
         help="Setting to learn kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
         default="pure",
-        choises=["pure", "phoneme", "syllable", "word"],
+        choices=["pure", "phoneme", "syllable", "word"],
     )
     parser.add_argument(
         "--ssl_model",
@@ -231,10 +232,10 @@ if __name__ == "__main__":
         default="hubert",
         choices=["hubert"],  # TODO
     )
-    # TODO: merge wav files (maybe it's sufficient to use only 100h dataset, which is the same setting as SyllableLM)
+    # TODO: merge audio files (maybe it's sufficient to use only 100h dataset, which is the same setting as SyllableLM)
     parser.add_argument(
         "--audio_path",
-        help="path to the root directory where wav files for learning kmeans are stored",
+        help="path to the root directory where audio files for learning kmeans are stored",
         default="/work/gk77/k77035/dataset/LibriSpeech/train-clean-100",
     )
     parser.add_argument(
@@ -243,14 +244,14 @@ if __name__ == "__main__":
         default="/work/gk77/k77035/speechLM/experiment/boundaries/librispeech/train-clean-100",
     )
     parser.add_argument(
-        "--units_path",
-        help="path to the root directory where to output units for pretraining LM",
-        default="/work/gk77/k77035/speechLM/experiment/units/librispeech/train-clean-100",
-    )
-    parser.add_argument(
         "--kmeans_path",
         help="path to output kmeans model (.pickle)",
         default="/work/gk77/k77035/speechLM/experiment/kmeans",
+    )
+    parser.add_argument(
+        "--units_path",
+        help="path to the root directory where to output units for pretraining LM",
+        default="/work/gk77/k77035/speechLM/experiment/units/librispeech/train-clean-100",
     )
     parser.add_argument(
         "--K", help="the number of clusters for K-means", default=2048, type=int
@@ -261,5 +262,10 @@ if __name__ == "__main__":
     # TODO: add arguments
     args = parser.parse_args()
     logger = get_logger()
+
+    logger.info("Starting kmeans script")
+    os.makedirs(args.units_path, exist_ok=True)
+    os.makedirs(args.kmeans_path, exist_ok=True)
+    logger.info("Created output directories")
 
     main(args, logger)
