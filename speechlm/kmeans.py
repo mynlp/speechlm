@@ -12,7 +12,8 @@ import torch
 import torchaudio
 from sklearn.cluster import MiniBatchKMeans
 from torch.nn.utils.rnn import pad_sequence
-from tqdm import tqdm  # type: ignore
+from tqdm import tqdm
+from tqdm.contrib import tzip
 
 from speechlm.utils import get_logger
 
@@ -136,11 +137,10 @@ def get_embeddings(
             for audio_path in audio_file_list[i : i + batch_size]:
                 audio_paths.append(audio_path)
                 waveform, _ = torchaudio.load(audio_path)
-                waveform_batch.append(waveform)
+                waveform_batch.append(waveform[0])
                 length_batch.append(waveform.numel())
             audio_path_list.append(audio_paths)
-            pad_sequence(waveform_batch, batch_first=True)
-            waveform_batch_list.append(torch.Tensor(waveform_batch))
+            waveform_batch_list.append(pad_sequence(waveform_batch, batch_first=True))
             length_batch_list.append(torch.Tensor(length_batch))
         return audio_path_list, waveform_batch_list, length_batch_list
 
@@ -161,15 +161,18 @@ def get_embeddings(
     boundary_level_features_dict: dict[Path, torch.Tensor] = {}
     logger.info("Extracting features...")
     with torch.no_grad():
-        for audio_paths, waveforms, lengths in tqdm(
-            zip(audio_path_list, waveform_list, length_list)
+        for audio_paths, waveforms, lengths in tzip(
+            audio_path_list, waveform_list, length_list
         ):
             waveforms = waveforms.to(cuda)
-            features_batch, _ = model.extract_features(waveforms, lengths)
+            lengths = lengths.to(cuda)
+            features_batch, length_batch = model.extract_features(
+                waveforms, lengths, layer
+            )
             if setting == "pure":
-                boundary_level_features_batch = features_batch[:, layer - 1, 0]
+                boundary_level_features_batch = features_batch[-1]
             else:
-                boundary_level_features_batch = features_batch[:, layer - 1, 0]
+                boundary_level_features_batch = features_batch[-1]
                 pass
                 # boundary_path = generate_aligned_path(
                 #     boundary_root_path, audio_root_path, audio_path
@@ -182,10 +185,13 @@ def get_embeddings(
                 # assert boundary_level_features_batch.size()[0] == len(
                 #     boundaries
                 # ), audio_path.stem
-            for audio_path, features in zip(audio_paths, boundary_level_features_batch):
+            for i in range(len(audio_paths)):
+                audio_path = audio_paths[i]
+                features = boundary_level_features_batch[i]
+                length = length_batch[i]
                 assert_nan_inf(features, audio_path.stem)
-                boundary_level_features_dict[audio_path] = features.cpu()
-            del waveforms, features_batch
+                boundary_level_features_dict[audio_path] = features.cpu()[: int(length)]
+            del waveforms, lengths
             torch.cuda.empty_cache()
 
     return boundary_level_features_dict
@@ -205,9 +211,9 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
         logger,
     )
     logger.info("Extraction finished.")
-    # with open("features_train_kreuk.pickle", "wb") as f:
-    #     pickle.dump(X_dict, f)
-    # with open("features_train.pickle", "rb") as f:
+    with open("features.pickle", "wb") as f:
+        pickle.dump(X_dict, f)
+    # with open("features.pickle", "rb") as f:
     #     X_dict = pickle.load(f)
     X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
     logger.info(X.shape)
@@ -300,7 +306,7 @@ if __name__ == "__main__":
         "--layer", help="layer of the SSL Transformer", default=9, type=int
     )
     parser.add_argument(
-        "--batch_size", help="batch size for loading audio files", default=64, type=int
+        "--batch_size", help="batch size for loading audio files", default=32, type=int
     )
     # TODO: add arguments
     args = parser.parse_args()
