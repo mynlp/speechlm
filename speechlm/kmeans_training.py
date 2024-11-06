@@ -1,0 +1,265 @@
+"""_summary_
+Train kmeans model for each setting.
+"""
+
+import argparse
+import pickle
+from logging import Logger
+from pathlib import Path
+
+import torch
+import torchaudio
+from sklearn.cluster import MiniBatchKMeans
+from tqdm import tqdm  # type: ignore
+
+from speechlm.utils import get_logger
+
+
+def get_km_model(
+    n_clusters: int = 50,
+    init: str = "k-means++",
+    max_iter: int = 100,
+    batch_size: int = 10000,
+    tol: float = 0.0,
+    max_no_improvement: int = 100,
+    n_init: int = 20,
+    reassignment_ratio: float = 0.0,
+):
+    return MiniBatchKMeans(
+        n_clusters=n_clusters,
+        init=init,
+        max_iter=max_iter,
+        batch_size=batch_size,
+        verbose=1,
+        compute_labels=False,
+        tol=tol,
+        max_no_improvement=max_no_improvement,
+        init_size=None,
+        n_init=n_init,
+        reassignment_ratio=reassignment_ratio,
+    )
+
+
+def generate_aligned_path(root_path: str, audio_root_path: str, audio_path: Path):
+    return Path(root_path) / audio_path.relative_to(audio_root_path)
+
+
+def save_units(
+    kmeans: MiniBatchKMeans,
+    X_dict: dict[Path, torch.Tensor],
+    audio_root_path: str,
+    boundary_root_path: str,
+    units_root_path: str,
+):
+    def _generate_units_line(boundaries: list[float], clusters: list[int]) -> str:
+        units_str = " ".join([f"{c}@{b}" for (c, b) in zip(clusters, boundaries)])
+        return units_str + "\n"
+
+    for audio_path, X in tqdm(X_dict.items()):
+        boundary_path = generate_aligned_path(
+            boundary_root_path, audio_root_path, audio_path
+        )
+        boundaries = read_boundary_file(boundary_path)
+        if len(boundaries):
+            clusters = kmeans.predict(X)
+        else:
+            clusters = []
+        units_path = generate_aligned_path(units_root_path, audio_root_path, audio_path)
+        with open(units_path, "w") as f:
+            f.write(_generate_units_line(boundaries, list(clusters)))
+
+
+def read_boundary_file(boundary_path: Path) -> list[float]:
+    boundaries: list[float] = []
+    with boundary_path.open() as f:
+        for line in f:
+            boundaries.append(float(line.strip()))
+    return boundaries
+
+
+def convert_to_feat_idx(b: float):
+    return int(b / 20)
+
+
+def extract_boundary_level_features(
+    features: torch.Tensor, boundaries: list[float]
+) -> torch.Tensor:
+    if not boundaries:
+        return torch.zeros(0, 768)  # TBD: fix magic dimension
+    pooled_feature_list: list[torch.Tensor] = []
+    idx_1 = 0
+    for i in range(len(boundaries) - 1):
+        idx_1 = convert_to_feat_idx(boundaries[i])
+        idx_2 = convert_to_feat_idx(boundaries[i + 1])
+        if idx_1 == idx_2:
+            idx_2 += 1
+        pooled_feature = features[idx_1:idx_2, :].mean(dim=0)
+        assert pooled_feature.nelement() != 0
+        pooled_feature_list.append(pooled_feature)
+        idx_1 = idx_2
+    if idx_1 >= features.size(0):
+        idx_1 = features.size(0) - 1
+    # mean pooling
+    pooled_feature = features[idx_1:, :].mean(dim=0)
+    assert pooled_feature.nelement() != 0
+    pooled_feature_list.append(pooled_feature)
+    return torch.stack(pooled_feature_list)
+
+
+def assert_nan_inf(x: torch.Tensor, audio_id: str):
+    assert not torch.isnan(x).any(), f"{audio_id}: features contain nan"
+    assert not torch.isinf(x).any(), f"{audio_id}: features contain inf"
+
+
+def get_embeddings(
+    setting: str,
+    ssl_name: str,
+    audio_root_path: str,
+    boundary_root_path: str,
+    layer: int,
+) -> dict[Path, torch.Tensor]:
+    if ssl_name == "hubert":
+        bundle = torchaudio.pipelines.HUBERT_BASE
+    else:
+        # TBD: set `bundle` conditioned on given ssl_name
+        bundle = torchaudio.pipelines.WAV2VEC2_BASE
+    cuda = torch.device("cuda")
+    model = bundle.get_model()
+    model.to(cuda)
+    # dict[audio_path, features]
+    boundary_level_features_dict: dict[Path, torch.Tensor] = {}
+    with torch.no_grad():
+        for audio_path in tqdm(list(Path(audio_root_path).glob("*.wav"))):
+            waveform, _ = torchaudio.load(audio_path)
+            waveform = waveform.to(cuda)
+            features, _ = model.extract_features(waveform)
+            assert_nan_inf(features[layer - 1], audio_path.stem)
+            if setting == "pure":
+                boundary_level_features = features
+            else:
+                boundary_path = generate_aligned_path(
+                    boundary_root_path, audio_root_path, audio_path
+                )
+                boundaries = read_boundary_file(boundary_path)
+                boundary_level_features = extract_boundary_level_features(
+                    features[layer - 1][0], boundaries
+                )
+                assert_nan_inf(boundary_level_features, audio_path.stem)
+                assert boundary_level_features.size()[0] == len(
+                    boundaries
+                ), audio_path.stem
+            boundary_level_features_dict[audio_path] = boundary_level_features.cpu()
+            del waveform, features
+            torch.cuda.empty_cache()
+
+    return boundary_level_features_dict
+
+
+def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
+    logger.info("===Train Kmeans===")
+    # Extract coarse embeddings
+    logger.info(f"Extracting {args.setting} embeddings...")
+    X_dict = get_embeddings(
+        args.setting,
+        args.ssl_name,
+        args.audio_path,
+        args.boundary_path,
+        args.layer,
+    )
+    # with open("features_train_kreuk.pickle", "wb") as f:
+    #     pickle.dump(X_dict, f)
+    # with open("features_train.pickle", "rb") as f:
+    #     X_dict = pickle.load(f)
+    X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
+    logger.info(X.shape)
+
+    # Train Kmeans
+    kmeans = get_km_model(n_clusters=args.K)
+    kmeans.fit(X)
+    # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
+    kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
+
+    with open(f"{args.kmeans_path}/f{args.setting}.pickle", mode="wb") as f:
+        pickle.dump(kmeans, f)
+
+
+def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
+    logger.info("===Inference with Kmeans===")
+    logger.info("Extracting phoneme-level embeddings...")
+    X_dict = get_embeddings(
+        args.setting,
+        args.ssl_name,
+        args.audio_path,
+        args.boundary_path,
+        args.layer,
+    )
+    # with open("features_val_kreuk.pickle", "wb") as f:
+    #     pickle.dump(X_dict, f)
+    # with open("features_val.pickle", "rb") as f:
+    #     X_dict = pickle.load(f)
+    with open(f"{args.kmeans_path}/f{args.setting}.pickle", mode="rb") as f:
+        kmeans = pickle.load(f)
+    # TODO: enable dedup and bpe
+    save_units(kmeans, X_dict, args.audio_path, args.boundary_path, args.units_path)
+
+
+def main(args: argparse.Namespace, logger: Logger):
+    if args.mode == "train":
+        train_kmeans(args, logger)
+    elif args.mode == "inference":
+        inference_with_kmeans(args, logger)
+    return
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "mode",
+        help="display a square of a given number",
+        default="train",
+        choises=["train", "inference"],
+    )
+    parser.add_argument(
+        "--setting",
+        help="Setting to learn kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
+        default="pure",
+        choises=["pure", "phoneme", "syllable", "word"],
+    )
+    parser.add_argument(
+        "--ssl_model",
+        help="Name of SSL model for extracting continuous representation",
+        default="hubert",
+        choices=["hubert"],  # TODO
+    )
+    # TODO: merge wav files (maybe it's sufficient to use only 100h dataset, which is the same setting as SyllableLM)
+    parser.add_argument(
+        "--audio_path",
+        help="path to the root directory where wav files for learning kmeans are stored",
+        default="/work/gk77/k77035/dataset/LibriSpeech/train-clean-100",
+    )
+    parser.add_argument(
+        "--boundary_path",
+        help="path to the root directory where the predicted boundary files are stored",
+        default="/work/gk77/k77035/speechLM/experiment/boundaries/librispeech/train-clean-100",
+    )
+    parser.add_argument(
+        "--units_path",
+        help="path to the root directory where to output units for pretraining LM",
+        default="/work/gk77/k77035/speechLM/experiment/units/librispeech/train-clean-100",
+    )
+    parser.add_argument(
+        "--kmeans_path",
+        help="path to output kmeans model (.pickle)",
+        default="/work/gk77/k77035/speechLM/experiment/kmeans",
+    )
+    parser.add_argument(
+        "--K", help="the number of clusters for K-means", default=2048, type=int
+    )
+    parser.add_argument(
+        "--layer", help="layer of the SSL Transformer", default=9, type=int
+    )
+    # TODO: add arguments
+    args = parser.parse_args()
+    logger = get_logger()
+
+    main(args, logger)
