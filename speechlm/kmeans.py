@@ -211,10 +211,6 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
         logger,
     )
     logger.info("Extraction finished.")
-    with open("features.pickle", "wb") as f:
-        pickle.dump(X_dict, f)
-    # with open("features.pickle", "rb") as f:
-    #     X_dict = pickle.load(f)
     X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
     logger.info(X.shape)
 
@@ -224,7 +220,7 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
     kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
 
-    with open(f"{args.kmeans_path}/f{args.setting}.pickle", mode="wb") as f:
+    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="wb") as f:
         pickle.dump(kmeans, f)
 
 
