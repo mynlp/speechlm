@@ -195,6 +195,7 @@ def save_units(
             else:
                 clusters = []
         units_path = generate_aligned_path(units_root_path, audio_root_path, audio_path)
+        os.makedirs(units_path, exist_ok=True)
         with open(units_path, "w") as f:
             for c in list(clusters):
                 f.write(c)
