@@ -43,8 +43,12 @@ def get_km_model(
     )
 
 
-def generate_aligned_path(root_path: str, audio_root_path: str, audio_path: Path):
-    return Path(root_path) / audio_path.relative_to(audio_root_path)
+def generate_aligned_path(
+    root_path: str, audio_root_path: str, audio_path: Path, extension: str = ".txt"
+):
+    return Path(root_path) / audio_path.relative_to(audio_root_path).with_suffix(
+        extension
+    )
 
 
 def read_boundary_file(boundary_path: Path) -> list[float]:
