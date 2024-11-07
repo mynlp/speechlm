@@ -47,31 +47,6 @@ def generate_aligned_path(root_path: str, audio_root_path: str, audio_path: Path
     return Path(root_path) / audio_path.relative_to(audio_root_path)
 
 
-def save_units(
-    kmeans: MiniBatchKMeans,
-    X_dict: dict[Path, torch.Tensor],
-    audio_root_path: str,
-    boundary_root_path: str,
-    units_root_path: str,
-):
-    def _generate_units_line(boundaries: list[float], clusters: list[int]) -> str:
-        units_str = " ".join([f"{c}@{b}" for (c, b) in zip(clusters, boundaries)])
-        return units_str + "\n"
-
-    for audio_path, X in tqdm(X_dict.items()):
-        boundary_path = generate_aligned_path(
-            boundary_root_path, audio_root_path, audio_path
-        )
-        boundaries = read_boundary_file(boundary_path)
-        if len(boundaries):
-            clusters = kmeans.predict(X)
-        else:
-            clusters = []
-        units_path = generate_aligned_path(units_root_path, audio_root_path, audio_path)
-        with open(units_path, "w") as f:
-            f.write(_generate_units_line(boundaries, list(clusters)))
-
-
 def read_boundary_file(boundary_path: Path) -> list[float]:
     boundaries: list[float] = []
     with boundary_path.open() as f:
@@ -197,12 +172,39 @@ def get_embeddings(
     return boundary_level_features_dict
 
 
+def save_units(
+    kmeans: MiniBatchKMeans,
+    X_dict: dict[Path, torch.Tensor],
+    setting: str,
+    audio_root_path: str,
+    boundary_root_path: str,
+    units_root_path: str,
+    logger: Logger,
+):
+    # TBD: enable dedup and bpe
+    for audio_path, X in tqdm(X_dict.items()):
+        if setting == "pure":
+            clusters = kmeans.predict(X)
+        else:
+            boundary_path = generate_aligned_path(
+                boundary_root_path, audio_root_path, audio_path
+            )
+            boundaries = read_boundary_file(boundary_path)
+            if len(boundaries):
+                clusters = kmeans.predict(X)
+            else:
+                clusters = []
+        units_path = generate_aligned_path(units_root_path, audio_root_path, audio_path)
+        with open(units_path, "w") as f:
+            for c in list(clusters):
+                f.write(c)
+
+
 def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     logger.info("===Train Kmeans===")
-    # Extract coarse embeddings
-    logger.info(f"Extracting {args.setting} embeddings...")
+    logger.info(f"Extracting {args.setting_train} embeddings...")
     X_dict = get_embeddings(
-        args.setting,
+        args.setting_train,
         args.ssl_model,
         args.audio_path,
         args.boundary_path,
@@ -220,15 +222,15 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
     kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
 
-    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="wb") as f:
+    with open(f"{args.kmeans_path}/{args.setting_train}.pickle", mode="wb") as f:
         pickle.dump(kmeans, f)
 
 
 def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
     logger.info("===Inference with Kmeans===")
-    logger.info("Extracting phoneme-level embeddings...")
+    logger.info(f"Extracting {args.setting_train} embeddings...")
     X_dict = get_embeddings(
-        args.setting,
+        args.setting_train,
         args.ssl_model,
         args.audio_path,
         args.boundary_path,
@@ -236,14 +238,18 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
         args.batch_size,
         logger,
     )
-    # with open("features_val_kreuk.pickle", "wb") as f:
-    #     pickle.dump(X_dict, f)
-    # with open("features_val.pickle", "rb") as f:
-    #     X_dict = pickle.load(f)
-    with open(f"{args.kmeans_path}/f{args.setting}.pickle", mode="rb") as f:
+    with open(f"{args.kmeans_path}/{args.setting_train}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
     # TODO: enable dedup and bpe
-    save_units(kmeans, X_dict, args.audio_path, args.boundary_path, args.units_path)
+    save_units(
+        kmeans,
+        X_dict,
+        args.setting_inference,
+        args.audio_path,
+        args.boundary_path,
+        args.units_path,
+        logger,
+    )
 
 
 def main(args: argparse.Namespace, logger: Logger):
@@ -263,10 +269,16 @@ if __name__ == "__main__":
         choices=["train", "inference"],
     )
     parser.add_argument(
-        "--setting",
-        help="Setting to learn kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
+        "--setting_train",
+        help="Setting to train kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
         default="pure",
         choices=["pure", "phoneme", "syllable", "word"],
+    )
+    parser.add_argument(
+        "--setting_inference",
+        help="Setting to inference with kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
+        default="pure",
+        choices=["pure", "dedup", "bpe", "phoneme", "syllable", "word"],
     )
     parser.add_argument(
         "--ssl_model",
