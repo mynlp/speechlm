@@ -16,6 +16,7 @@ wheels/
 speechlm/libri-light/
 scripts/
 experiment/
+sandbox/
 
 # type stabs (automatically created via pylance)
 typings/
