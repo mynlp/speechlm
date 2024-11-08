@@ -94,16 +94,27 @@ def assert_nan_inf(x: torch.Tensor, audio_id: str):
 
 
 class AudioDataset(Dataset):
+    SECOND_THRESHOLD = 300
+
     def __init__(self, audio_root_path: str):
-        self.audio_files: list[Path] = list(Path(audio_root_path).glob("**/*.flac"))
+        self.dataset: list[tuple[Path, torch.Tensor]] = self.create_dataset(
+            audio_root_path
+        )
 
     def __len__(self):
-        return len(self.audio_files)
+        return len(self.dataset)
 
     def __getitem__(self, idx: int) -> tuple[Path, torch.Tensor]:
-        audio_path = self.audio_files[idx]
-        waveform, _ = torchaudio.load(audio_path)
-        return audio_path, waveform[0]
+        return self.dataset[idx]
+
+    def create_dataset(self, audio_root_path: str) -> list[tuple[Path, torch.Tensor]]:
+        dataset: list[tuple[Path, torch.Tensor]] = []
+        for audio_path in tqdm(list(Path(audio_root_path).glob("**/*.flac"))):
+            waveform, sr = torchaudio.load(audio_path)
+            if len(waveform) > sr * self.SECOND_THRESHOLD:
+                continue
+            dataset.append((audio_path, waveform[0]))
+        return dataset
 
 
 def collate_fn(batch: torch.Tensor):
@@ -200,7 +211,9 @@ def save_units(
                 clusters = kmeans.predict(X)
             else:
                 clusters = []
-        units_path = generate_aligned_path(units_root_path, audio_root_path, audio_path)
+        units_path = generate_aligned_path(
+            f"{units_root_path}/{setting}", audio_root_path, audio_path
+        )
         os.makedirs(units_path.parent, exist_ok=True)
         with open(units_path, "w") as f:
             for c in list(clusters):
