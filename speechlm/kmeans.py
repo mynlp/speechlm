@@ -222,9 +222,9 @@ def save_units(
 
 def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     logger.info("===Train Kmeans===")
-    logger.info(f"Extracting {args.setting_train} embeddings...")
+    logger.info(f"Extracting {args.setting} embeddings...")
     X_dict = get_embeddings(
-        args.setting_train,
+        args.setting,
         args.ssl_model,
         args.audio_path,
         args.boundary_path,
@@ -242,15 +242,15 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
     kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
 
-    with open(f"{args.kmeans_path}/{args.setting_train}.pickle", mode="wb") as f:
+    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="wb") as f:
         pickle.dump(kmeans, f)
 
 
 def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
     logger.info("===Inference with Kmeans===")
-    logger.info(f"Extracting {args.setting_train} embeddings...")
+    logger.info(f"Extracting {args.setting} embeddings...")
     X_dict = get_embeddings(
-        args.setting_train,
+        args.setting,
         args.ssl_model,
         args.audio_path,
         args.boundary_path,
@@ -258,13 +258,12 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
         args.batch_size,
         logger,
     )
-    with open(f"{args.kmeans_path}/{args.setting_train}.pickle", mode="rb") as f:
+    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
-    # TODO: enable dedup and bpe
     save_units(
         kmeans,
         X_dict,
-        args.setting_inference,
+        args.setting,
         args.audio_path,
         args.boundary_path,
         args.units_path,
@@ -289,16 +288,10 @@ if __name__ == "__main__":
         choices=["train", "inference"],
     )
     parser.add_argument(
-        "--setting_train",
+        "--setting",
         help="Setting to train kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
         default="pure",
         choices=["pure", "phoneme", "syllable", "word"],
-    )
-    parser.add_argument(
-        "--setting_inference",
-        help="Setting to inference with kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
-        default="pure",
-        choices=["pure", "dedup", "bpe", "phoneme", "syllable", "word"],
     )
     parser.add_argument(
         "--ssl_model",
