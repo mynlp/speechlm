@@ -67,7 +67,7 @@ def extract_boundary_level_features(
     features: torch.Tensor, boundaries: list[float]
 ) -> torch.Tensor:
     if not boundaries:
-        return torch.zeros(0, 768)  # TBD: fix magic dimension
+        return torch.zeros(0, features.size()[1])  # TBD: fix magic dimension
     pooled_feature_list: list[torch.Tensor] = []
     idx_1 = 0
     for i in range(len(boundaries) - 1):
@@ -164,26 +164,31 @@ def get_embeddings(
             )
 
             if setting == "pure":
-                boundary_level_features_batch = features_batch[-1]
+                for i, audio_path in enumerate(audio_paths):
+                    features = features_batch[-1][i]
+                    length = length_batch[i]
+                    assert_nan_inf(features, audio_path.stem)
+                    boundary_level_features_dict[audio_path] = features.cpu()[
+                        : int(length)
+                    ]
             else:
-                boundary_level_features_batch = features_batch[-1]
-                # boundary_path = generate_aligned_path(
-                #     boundary_root_path, audio_root_path, audio_path
-                # )
-                # boundaries = read_boundary_file(boundary_path)
-                # boundary_level_features_batch = extract_boundary_level_features(
-                #     features[layer - 1][0], boundaries
-                # )
-                # assert_nan_inf(boundary_level_features, audio_path.stem)
-                # assert boundary_level_features_batch.size()[0] == len(
-                #     boundaries
-                # ), audio_path.stem
-
-            for i, audio_path in enumerate(audio_paths):
-                features = boundary_level_features_batch[i]
-                length = length_batch[i]
-                assert_nan_inf(features, audio_path.stem)
-                boundary_level_features_dict[audio_path] = features.cpu()[: int(length)]
+                for i, audio_path in enumerate(audio_paths):
+                    features = features_batch[-1][i]
+                    length = length_batch[i]
+                    boundary_path = generate_aligned_path(
+                        boundary_root_path, audio_root_path, audio_path
+                    )
+                    boundaries = read_boundary_file(boundary_path)
+                    boundary_level_features = extract_boundary_level_features(
+                        features, boundaries
+                    )
+                    assert_nan_inf(boundary_level_features, audio_path.stem)
+                    assert boundary_level_features.size()[0] == len(
+                        boundaries
+                    ), audio_path.stem
+                    boundary_level_features_dict[audio_path] = (
+                        boundary_level_features.cpu()
+                    )
 
             # Freeing memory
             del waveforms, lengths
@@ -246,11 +251,13 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
     kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
 
+    os.makedirs(args.kmeans_path, exist_ok=True)
     with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="wb") as f:
         pickle.dump(kmeans, f)
 
 
 def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
+    os.makedirs(args.units_path, exist_ok=True)
     logger.info("===Inference with Kmeans===")
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="rb") as f:
@@ -345,8 +352,6 @@ if __name__ == "__main__":
     logger = get_logger()
 
     logger.info("Starting kmeans script")
-    os.makedirs(args.units_path, exist_ok=True)
-    os.makedirs(args.kmeans_path, exist_ok=True)
     logger.info("Created output directories")
 
     main(args, logger)
