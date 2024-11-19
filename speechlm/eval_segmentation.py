@@ -79,7 +79,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     logger = get_logger()
 
-    logger.info("Starting kmeans script")
-    logger.info("Created output directories")
-
     main(args, logger)
