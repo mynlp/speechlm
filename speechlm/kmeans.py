@@ -15,7 +15,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from speechlm.utils import get_logger
+from speechlm.utils import generate_aligned_path, get_logger
 
 
 def get_km_model(
@@ -40,14 +40,6 @@ def get_km_model(
         init_size=None,
         n_init=n_init,
         reassignment_ratio=reassignment_ratio,
-    )
-
-
-def generate_aligned_path(
-    root_path: str, audio_root_path: str, audio_path: Path, extension: str = ".txt"
-):
-    return Path(root_path) / audio_path.relative_to(audio_root_path).with_suffix(
-        extension
     )
 
 
@@ -176,7 +168,7 @@ def get_embeddings(
                     features = features_batch[-1][i]
                     length = length_batch[i]
                     boundary_path = generate_aligned_path(
-                        boundary_root_path, audio_root_path, audio_path
+                        Path(boundary_root_path), Path(audio_root_path), audio_path
                     )
                     boundaries = read_boundary_file(boundary_path)
                     boundary_level_features = extract_boundary_level_features(
@@ -211,7 +203,7 @@ def save_units(
             clusters = kmeans.predict(X)
         else:
             boundary_path = generate_aligned_path(
-                boundary_root_path, audio_root_path, audio_path
+                Path(boundary_root_path), Path(audio_root_path), audio_path
             )
             boundaries = read_boundary_file(boundary_path)
             if len(boundaries):
@@ -219,7 +211,7 @@ def save_units(
             else:
                 clusters = []
         units_path = generate_aligned_path(
-            f"{units_root_path}/{setting}", audio_root_path, audio_path
+            Path(units_root_path) / setting, Path(audio_root_path), audio_path
         )
         os.makedirs(units_path.parent, exist_ok=True)
         with open(units_path, "w") as f:

@@ -1,4 +1,5 @@
 from logging import DEBUG, Formatter, Logger, StreamHandler, getLogger
+from pathlib import Path
 
 
 def get_logger() -> Logger:
@@ -11,3 +12,14 @@ def get_logger() -> Logger:
     logger.addHandler(handler)
     logger.propagate = False
     return logger
+
+
+def generate_aligned_path(
+    target_root_path: Path,
+    source_root_path: Path,
+    source_path: Path,
+    extension: str = ".txt",
+):
+    return target_root_path / source_path.relative_to(source_root_path).with_suffix(
+        extension
+    )
