@@ -1133,6 +1133,16 @@ mpmath = ">=1.1.0,<1.4"
 dev = ["hypothesis (>=6.70.0)", "pytest (>=7.1.0)"]
 
 [[package]]
+name = "textgrid"
+version = "1.6.1"
+description = "Praat TextGrid manipulation."
+optional = false
+python-versions = "*"
+files = [
+    {file = "TextGrid-1.6.1.tar.gz", hash = "sha256:0d3f8d4f511474777ce287d2ecef090573c0e63141aa73c6f400637e1ecaca63"},
+]
+
+[[package]]
 name = "threadpoolctl"
 version = "3.5.0"
 description = "threadpoolctl"
@@ -1332,4 +1342,4 @@ files = [
 [metadata]
 lock-version = "2.0"
 python-versions = "^3.10"
-content-hash = "f5c0a21ee9a386853bbb1907f441dda44e2348b756d42e108558b8df51838f8e"
+content-hash = "8e454dfb25645727dbbcd84edf8ad27266e29b37115e0a282f59c086a840f46c"

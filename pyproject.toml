@@ -16,6 +16,7 @@ sox = "^1.5.0"
 matplotlib = "^3.9.2"
 pytest = "^8.3.3"
 typing-extensions = "^4.12.2"
+textgrid = "^1.6.1"
 
 
 [build-system]
