@@ -88,9 +88,9 @@ def assert_nan_inf(x: torch.Tensor, audio_id: str):
 class AudioDataset(Dataset):
     SECOND_THRESHOLD = 300
 
-    def __init__(self, audio_path_list: list[Path]):
+    def __init__(self, audio_path_list: list[Path], disable_log: bool = False):
         self.dataset: list[tuple[Path, torch.Tensor]] = self.create_dataset(
-            audio_path_list
+            audio_path_list, disable_log
         )
 
     def __len__(self):
@@ -100,10 +100,10 @@ class AudioDataset(Dataset):
         return self.dataset[idx]
 
     def create_dataset(
-        self, audio_path_list: list[Path]
+        self, audio_path_list: list[Path], disable_log: bool
     ) -> list[tuple[Path, torch.Tensor]]:
         dataset: list[tuple[Path, torch.Tensor]] = []
-        for audio_path in tqdm(audio_path_list):
+        for audio_path in tqdm(audio_path_list, disable=disable_log):
             waveform, sr = torchaudio.load(audio_path)
             if len(waveform) > sr * self.SECOND_THRESHOLD:
                 continue
@@ -127,7 +127,10 @@ def get_embeddings(
     layer: int,
     batch_size: int,
     logger: Logger,
+    disable_log: bool = False,
 ) -> dict[Path, torch.Tensor]:
+    if disable_log:
+        logger.disabled = True
     if ssl_model == "hubert":
         bundle = torchaudio.pipelines.HUBERT_BASE
     else:
@@ -139,7 +142,7 @@ def get_embeddings(
     model.to(cuda)
 
     logger.info("Creating DataLoader...")
-    dataset = AudioDataset(audio_path_list)
+    dataset = AudioDataset(audio_path_list, disable_log)
     dataloader = DataLoader(
         dataset, batch_size=batch_size, collate_fn=collate_fn, pin_memory=True
     )
@@ -148,7 +151,7 @@ def get_embeddings(
     logger.info("Extracting features...")
 
     with torch.no_grad():
-        for audio_paths, waveforms, lengths in tqdm(dataloader):
+        for audio_paths, waveforms, lengths in tqdm(dataloader, disable=disable_log):
             waveforms = waveforms.to(cuda)
             lengths = lengths.to(cuda)
             features_batch, length_batch = model.extract_features(
@@ -203,7 +206,7 @@ def save_units(
     units_root_path: str,
     logger: Logger,
 ):
-    for audio_path, X in tqdm(X_dict.items()):
+    for audio_path, X in X_dict.items():
         if setting == "pure":
             clusters = kmeans.predict(X)
         else:
@@ -262,6 +265,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
     audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
     offset = len(audio_path_list) // 1000
     base = 0
+    pbar = tqdm(total=len(audio_path_list))
     while base < len(audio_path_list):
         audio_path_list_batch = audio_path_list[base : base + offset]
         X_dict = get_embeddings(
@@ -273,6 +277,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
             args.layer,
             args.batch_size,
             logger,
+            disable_log=True,
         )
         save_units(
             kmeans,
@@ -284,6 +289,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
             logger,
         )
         base += offset
+        pbar.update(offset)
 
 
 def main(args: argparse.Namespace, logger: Logger):
