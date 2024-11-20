@@ -9,14 +9,17 @@ import speechlm.eval_segmentation_kamperh as eval
 from speechlm.utils import generate_aligned_path, get_logger
 
 
-def get_boundaries_from_boundary_file(path: Path) -> list[float]:
+def get_boundaries_from_boundary_file(path: Path) -> list[bool]:
     with path.open() as f:
-        boundaries = [float(line.strip()) for line in f]
-    return boundaries
+        intervals = [(0, int(line.strip()) // 10, "") for line in f]
+    return eval.intervals_to_boundaries(intervals)
 
 
-def get_boundaries_from_textgrid_file(path: Path, unit: str) -> list[float]:
-    boundaries: list[float] = []
+def get_boundaries_from_textgrid_file(path: Path, unit: str) -> list[bool]:
+    def _int_ms(time: str) -> int:
+        return int(float(time) * 100)
+
+    intervals: list[tuple[float, float, str]] = []
     tg = textgrid.TextGrid.fromFile(path)
     assert isinstance(tg, textgrid.TextGrid)
     if unit == "word":
@@ -26,8 +29,8 @@ def get_boundaries_from_textgrid_file(path: Path, unit: str) -> list[float]:
     for a in annotations:
         if not a.mark:
             continue
-        boundaries.append(float(a.minTime) * 1000)
-    return boundaries
+        intervals.append((_int_ms(a.minTime), _int_ms(a.maxTime), a.mark))
+    return eval.intervals_to_boundaries(intervals)
 
 
 def evaluate(gold_root_path: Path, pred_root_path: Path, unit: str, logger: Logger):
