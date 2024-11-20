@@ -11,12 +11,14 @@ from speechlm.utils import generate_aligned_path, get_logger
 
 def get_boundaries_from_boundary_file(path: Path) -> list[bool]:
     with path.open() as f:
-        intervals = [(0, int(line.strip()) // 10, "") for line in f]
+        # intervals should be in [10ms], so divide values (in [ms]) by 10.
+        intervals = [(0, int(float(line.strip())) // 10, "") for line in f]
     return eval.intervals_to_boundaries(intervals)
 
 
 def get_boundaries_from_textgrid_file(path: Path, unit: str) -> list[bool]:
     def _int_ms(time: str) -> int:
+        # intervals should be in [10ms], so multiply values (in [s] = [1000ms]) by 100.
         return int(float(time) * 100)
 
     intervals: list[tuple[float, float, str]] = []
