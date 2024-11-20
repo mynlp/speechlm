@@ -170,6 +170,11 @@ def get_embeddings(
                     boundary_path = generate_aligned_path(
                         Path(boundary_root_path), Path(audio_root_path), audio_path
                     )
+                    if not boundary_path.exists():
+                        logger.info(
+                            f"Boundary file not found, so skip this case: {boundary_path.stem}"
+                        )
+                        continue
                     boundaries = read_boundary_file(boundary_path)
                     boundary_level_features = extract_boundary_level_features(
                         features, boundaries
