@@ -11,18 +11,16 @@ from tqdm import tqdm
 from speechlm.utils import get_logger
 
 
-def extract_units(p: Path, dedup: bool = False) -> list[str]:
+def extract_units(unit_list: list[str], dedup: bool = False) -> list[str]:
     units: list[str] = []
-    with p.open() as f:
-        for line in f:
-            unit = line.strip()
-            if dedup:
-                if len(units) == 0:
-                    units.append(unit)
-                elif units[-1] != unit:
-                    units.append(unit)
-            else:
+    for unit in unit_list:
+        if dedup:
+            if len(units) == 0:
                 units.append(unit)
+            elif units[-1] != unit:
+                units.append(unit)
+        else:
+            units.append(unit)
     return units
 
 
@@ -44,8 +42,10 @@ def main(args: argparse.Namespace, logger: Logger):
     units_dedup: list[str] = []
     units_path = Path(args.units_path) / args.unit_type
     for p in tqdm(list(units_path.glob("**/*.txt"))):
-        units += extract_units(p)
-        units_dedup += extract_units(p, dedup=True)
+        with open(p) as f:
+            unit_list: list[str] = [line.strip() for line in f.readlines()]
+        units += extract_units(unit_list)
+        units_dedup += extract_units(unit_list, dedup=True)
     logger.info(f"Unit type: \t{args.unit_type}")
     logger.info(f"#(token): \t{len(units):,}")
     logger.info(f"#(token_dedup): {len(units_dedup):,}")
