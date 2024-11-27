@@ -105,7 +105,7 @@ class AudioDataset(Dataset):
         dataset: list[tuple[Path, torch.Tensor]] = []
         for audio_path in tqdm(audio_path_list, disable=disable_log):
             waveform, sr = torchaudio.load(audio_path)
-            if len(waveform) > sr * self.SECOND_THRESHOLD:
+            if len(waveform[0]) > sr * self.SECOND_THRESHOLD:
                 continue
             dataset.append((audio_path, waveform[0]))
         return dataset
@@ -171,7 +171,9 @@ def get_embeddings(
                     features = features_batch[-1][i]
                     length = length_batch[i]
                     boundary_path = generate_aligned_path(
-                        Path(boundary_root_path), Path(audio_root_path), audio_path
+                        Path(boundary_root_path) / setting,
+                        Path(audio_root_path),
+                        audio_path,
                     )
                     if not boundary_path.exists():
                         logger.info(
@@ -211,7 +213,7 @@ def save_units(
             clusters = kmeans.predict(X)
         else:
             boundary_path = generate_aligned_path(
-                Path(boundary_root_path), Path(audio_root_path), audio_path
+                Path(boundary_root_path) / setting, Path(audio_root_path), audio_path
             )
             boundaries = read_boundary_file(boundary_path)
             if len(boundaries):
