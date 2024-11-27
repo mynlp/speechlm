@@ -203,6 +203,7 @@ def save_units(
     kmeans: MiniBatchKMeans,
     X_dict: dict[Path, torch.Tensor],
     setting: str,
+    K: int,
     audio_root_path: str,
     boundary_root_path: str,
     units_root_path: str,
@@ -221,7 +222,7 @@ def save_units(
             else:
                 clusters = []
         units_path = generate_aligned_path(
-            Path(units_root_path) / setting, Path(audio_root_path), audio_path
+            Path(units_root_path) / f"{setting}-{K}", Path(audio_root_path), audio_path
         )
         os.makedirs(units_path.parent, exist_ok=True)
         with open(units_path, "w") as f:
@@ -254,7 +255,7 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
     kmeans.cluster_centers_ = kmeans.cluster_centers_.astype(float)
 
     os.makedirs(args.kmeans_path, exist_ok=True)
-    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="wb") as f:
+    with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="wb") as f:
         pickle.dump(kmeans, f)
 
 
@@ -262,7 +263,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
     os.makedirs(args.units_path, exist_ok=True)
     logger.info("===Inference with Kmeans===")
     logger.info(f"Extracting {args.setting} embeddings...")
-    with open(f"{args.kmeans_path}/{args.setting}.pickle", mode="rb") as f:
+    with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
     audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
     offset = len(audio_path_list) // 1000
@@ -285,6 +286,7 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
             kmeans,
             X_dict,
             args.setting,
+            args.K,
             args.audio_path,
             args.boundary_path,
             args.units_path,
