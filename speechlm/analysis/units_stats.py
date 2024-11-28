@@ -40,7 +40,7 @@ def plot_unit_freq(units: list[str], plot_path: str):
 def main(args: argparse.Namespace, logger: Logger):
     units: list[str] = []
     units_dedup: list[str] = []
-    units_path = Path(args.units_path) / args.unit_type
+    units_path = Path(args.units_path) / f"{args.unit_type}-{args.K}"
     for p in tqdm(list(units_path.glob("**/*.txt"))):
         with open(p) as f:
             unit_list: list[str] = [line.strip() for line in f.readlines()]
@@ -49,8 +49,10 @@ def main(args: argparse.Namespace, logger: Logger):
     logger.info(f"Unit type: \t{args.unit_type}")
     logger.info(f"#(token): \t{len(units):,}")
     logger.info(f"#(token_dedup): {len(units_dedup):,}")
-    plot_unit_freq(units, f"{args.output_path}/{args.unit_type}.png")
-    plot_unit_freq(units_dedup, f"{args.output_path}/{args.unit_type}_dedup.png")
+    plot_unit_freq(units, f"{args.output_path}/{args.unit_type}-{args.K}.png")
+    plot_unit_freq(
+        units_dedup, f"{args.output_path}/{args.unit_type}-{args.K}_dedup.png"
+    )
 
 
 if __name__ == "__main__":
@@ -59,6 +61,10 @@ if __name__ == "__main__":
         "--unit_type",
         default="pure",
         choices=["word", "phoneme", "pure"],
+    )
+    parser.add_argument(
+        "--K",
+        default="2048",
     )
     parser.add_argument(
         "--units_path",
