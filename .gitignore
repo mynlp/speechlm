@@ -17,6 +17,7 @@ speechlm/libri-light/
 scripts/
 experiment/
 sandbox/
+nohup/
 
 # type stabs (automatically created via pylance)
 typings/
