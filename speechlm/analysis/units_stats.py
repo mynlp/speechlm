@@ -68,11 +68,11 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--units_path",
-        default="/data/skando/speechLM/experiment/units/LibriSpeech/train-clean-100",
+        default="/data/skando/speechLM/experiment/units/LibriLight/small-segmented",
     )
     parser.add_argument(
         "--output_path",
-        default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriSpeech/train-clean-100",
+        default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriLight/small-segmented",
     )
     args = parser.parse_args()
     logger = get_logger()
