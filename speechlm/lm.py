@@ -57,6 +57,8 @@ from transformers.trainer_utils import get_last_checkpoint
 from transformers.utils import check_min_version, send_example_telemetry
 from transformers.utils.versions import require_version
 
+from speechlm.utils import get_logger
+
 # Will error if the minimal version of Transformers is not installed. Remove at your own risks.
 check_min_version("4.47.0.dev0")
 
@@ -65,7 +67,7 @@ require_version(
     "To fix: pip install -r examples/pytorch/language-modeling/requirements.txt",
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger()
 
 
 MODEL_CONFIG_CLASSES = list(MODEL_FOR_CAUSAL_LM_MAPPING.keys())

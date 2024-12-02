@@ -1,5 +1,4 @@
 import argparse
-from logging import Logger
 from pathlib import Path
 
 import textgrid
@@ -7,6 +6,8 @@ from tqdm import tqdm
 
 import speechlm.eval_segmentation_kamperh as eval
 from speechlm.utils import generate_aligned_path, get_logger
+
+logger = get_logger()
 
 
 def get_boundaries_from_boundary_file(path: Path) -> list[bool]:
@@ -35,7 +36,7 @@ def get_boundaries_from_textgrid_file(path: Path, unit: str) -> list[bool]:
     return eval.intervals_to_boundaries(intervals)
 
 
-def evaluate(gold_root_path: Path, pred_root_path: Path, unit: str, logger: Logger):
+def evaluate(gold_root_path: Path, pred_root_path: Path, unit: str):
     all_gold: list[list[float]] = []
     all_pred: list[list[float]] = []
     for pred_path in tqdm(list(pred_root_path.glob("**/*.txt"))):
@@ -59,8 +60,8 @@ def evaluate(gold_root_path: Path, pred_root_path: Path, unit: str, logger: Logg
     logger.info(f"R-val:\t{r_val * 100}")
 
 
-def main(args: argparse.Namespace, logger: Logger):
-    evaluate(Path(args.gold_path), Path(args.pred_path) / args.unit, args.unit, logger)
+def main(args: argparse.Namespace):
+    evaluate(Path(args.gold_path), Path(args.pred_path) / args.unit, args.unit)
 
 
 if __name__ == "__main__":
@@ -82,6 +83,5 @@ if __name__ == "__main__":
         default="/data/skando/dataset/LibriSpeech-alignments/train-clean-100",
     )
     args = parser.parse_args()
-    logger = get_logger()
 
-    main(args, logger)
+    main(args)

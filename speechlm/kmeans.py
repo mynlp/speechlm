@@ -5,7 +5,6 @@ Train kmeans model for each setting.
 import argparse
 import os
 import pickle
-from logging import Logger
 from pathlib import Path
 
 import torch
@@ -16,6 +15,8 @@ from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
 from speechlm.utils import generate_aligned_path, get_logger
+
+logger = get_logger()
 
 
 def get_km_model(
@@ -126,7 +127,6 @@ def get_embeddings(
     boundary_root_path: str,
     layer: int,
     batch_size: int,
-    logger: Logger,
     disable_log: bool = False,
 ) -> dict[Path, torch.Tensor]:
     if disable_log:
@@ -207,7 +207,6 @@ def save_units(
     audio_root_path: str,
     boundary_root_path: str,
     units_root_path: str,
-    logger: Logger,
 ):
     for audio_path, X in X_dict.items():
         if setting == "pure":
@@ -230,7 +229,7 @@ def save_units(
                 f.write(str(c) + "\n")
 
 
-def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
+def train_kmeans(args: argparse.Namespace) -> None:
     logger.info("===Train Kmeans===")
     logger.info(f"Extracting {args.setting} embeddings...")
     audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
@@ -242,7 +241,6 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
         args.boundary_path,
         args.layer,
         args.batch_size,
-        logger,
     )
     logger.info("Extraction finished.")
     X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
@@ -259,7 +257,7 @@ def train_kmeans(args: argparse.Namespace, logger: Logger) -> None:
         pickle.dump(kmeans, f)
 
 
-def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
+def inference_with_kmeans(args: argparse.Namespace):
     os.makedirs(args.units_path, exist_ok=True)
     logger.info("===Inference with Kmeans===")
     logger.info(f"Extracting {args.setting} embeddings...")
@@ -279,7 +277,6 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
             args.boundary_path,
             args.layer,
             args.batch_size,
-            logger,
             disable_log=True,
         )
         save_units(
@@ -290,17 +287,16 @@ def inference_with_kmeans(args: argparse.Namespace, logger: Logger):
             args.audio_path,
             args.boundary_path,
             args.units_path,
-            logger,
         )
         base += offset
         pbar.update(offset)
 
 
-def main(args: argparse.Namespace, logger: Logger):
+def main(args: argparse.Namespace):
     if args.mode == "train":
-        train_kmeans(args, logger)
+        train_kmeans(args)
     elif args.mode == "inference":
-        inference_with_kmeans(args, logger)
+        inference_with_kmeans(args)
     return
 
 
@@ -356,9 +352,8 @@ if __name__ == "__main__":
     )
     # TODO: add arguments
     args = parser.parse_args()
-    logger = get_logger()
 
     logger.info("Starting kmeans script")
     logger.info("Created output directories")
 
-    main(args, logger)
+    main(args)

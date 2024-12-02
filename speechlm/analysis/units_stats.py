@@ -1,7 +1,6 @@
 import argparse
 import os
 from collections import Counter
-from logging import Logger
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +8,8 @@ from matplotlib import pyplot as plt
 from tqdm import tqdm
 
 from speechlm.utils import get_logger
+
+logger = get_logger()
 
 
 def extract_units(unit_list: list[str], dedup: bool = False) -> list[str]:
@@ -37,7 +38,7 @@ def plot_unit_freq(units: list[str], plot_path: str):
     plt.close()
 
 
-def main(args: argparse.Namespace, logger: Logger):
+def main(args: argparse.Namespace):
     units: list[str] = []
     units_dedup: list[str] = []
     units_path = Path(args.units_path) / f"{args.unit_type}-{args.K}"
@@ -75,5 +76,4 @@ if __name__ == "__main__":
         default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriLight/small-segmented",
     )
     args = parser.parse_args()
-    logger = get_logger()
-    main(args, logger)
+    main(args)
