@@ -23,7 +23,7 @@ https://huggingface.co/models?filter=text-generation
 
 ### =========== MODIFICATION DETAIL =========== ###
 # This file is midified by Shunsuke Kando (github id: gifdog97)
-# Change logs are trackable at [TBD: <url>]
+# Change logs are trackable at https://github.com/mynlp/speechLM/commits/main/speechlm/lm.py
 ### =========================================== ###
 
 import logging
