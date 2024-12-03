@@ -26,7 +26,6 @@ https://huggingface.co/models?filter=text-generation
 # Change logs are trackable at https://github.com/mynlp/speechLM/commits/main/speechlm/lm.py
 ### =========================================== ###
 
-import logging
 import math
 import os
 import sys
@@ -38,6 +37,7 @@ import datasets
 import evaluate
 import torch
 import transformers
+import wandb
 from datasets import load_dataset
 from transformers import (
     CONFIG_MAPPING,
@@ -54,13 +54,13 @@ from transformers import (
 )
 from transformers.testing_utils import CaptureLogger
 from transformers.trainer_utils import get_last_checkpoint
-from transformers.utils import check_min_version, send_example_telemetry
+from transformers.utils import send_example_telemetry
 from transformers.utils.versions import require_version
 
 from speechlm.utils import get_logger
 
 # Will error if the minimal version of Transformers is not installed. Remove at your own risks.
-check_min_version("4.47.0.dev0")
+# check_min_version("4.47.0.dev0")
 
 require_version(
     "datasets>=2.14.0",
@@ -80,6 +80,7 @@ class ModelArguments:
     Arguments pertaining to which model/config/tokenizer we are going to fine-tune, or train from scratch.
     """
 
+    # Unnecessary
     model_name_or_path: Optional[str] = field(
         default=None,
         metadata={
@@ -89,7 +90,7 @@ class ModelArguments:
         },
     )
     model_type: Optional[str] = field(
-        default=None,
+        default="opt",  # TODO: try deferenet model types if the time allows
         metadata={
             "help": "If training from scratch, pass a model type from the list: "
             + ", ".join(MODEL_TYPES)
@@ -104,6 +105,13 @@ class ModelArguments:
             )
         },
     )
+    kmeans_clusters: str = field(
+        default="2048",
+        metadata={
+            "help": ("kmeans cluster number for quantization. Example: 1024, 2048")
+        },
+    )
+    # Unnecessary
     config_name: Optional[str] = field(
         default=None,
         metadata={
@@ -116,6 +124,7 @@ class ModelArguments:
             "help": "Pretrained tokenizer name or path if not the same as model_name"
         },
     )
+    # TODO: Maybe unnecessary, set to default?
     cache_dir: Optional[str] = field(
         default=None,
         metadata={
@@ -134,7 +143,8 @@ class ModelArguments:
             "help": "The specific model version to use (can be a branch name, tag name or commit id)."
         },
     )
-    token: str = field(
+    # Unnecessary
+    token: Optional[str] = field(
         default=None,
         metadata={
             "help": (
@@ -188,10 +198,12 @@ class DataTrainingArguments:
     Arguments pertaining to what data we are going to input our model for training and eval.
     """
 
+    # Unnecessary
     dataset_name: Optional[str] = field(
         default=None,
         metadata={"help": "The name of the dataset to use (via the datasets library)."},
     )
+    # Unnecessary
     dataset_config_name: Optional[str] = field(
         default=None,
         metadata={
@@ -201,6 +213,7 @@ class DataTrainingArguments:
     train_file: Optional[str] = field(
         default=None, metadata={"help": "The input training data file (a text file)."}
     )
+    # Unnecessary
     validation_file: Optional[str] = field(
         default=None,
         metadata={
@@ -216,6 +229,7 @@ class DataTrainingArguments:
             )
         },
     )
+    # Unnecessary
     max_eval_samples: Optional[int] = field(
         default=None,
         metadata={
@@ -303,16 +317,12 @@ def main():
     else:
         model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
+    # Initialize wandb
+    wandb.init(project="speechlm", group="TODO", name="TODO (seed?)")
+
     # Sending telemetry. Tracking the example usage helps us better allocate resources to maintain them. The
     # information sent is the one passed as arguments along with your Python/PyTorch versions.
     send_example_telemetry("run_clm", model_args, data_args)
-
-    # Setup logging
-    logging.basicConfig(
-        format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-        datefmt="%m/%d/%Y %H:%M:%S",
-        handlers=[logging.StreamHandler(sys.stdout)],
-    )
 
     if training_args.should_log:
         # The default of training_args.log_level is passive, so we set log level at info here to have that default.
@@ -356,84 +366,52 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
-    # Get the datasets: you can either provide your own CSV/JSON/TXT training and evaluation files (see below)
-    # or just provide the name of one of the public datasets available on the hub at https://huggingface.co/datasets/
-    # (the dataset will be downloaded automatically from the datasets Hub).
+    # Get the datasets: you can provide your own CSV/JSON/TXT training and evaluation files (see below)
     #
     # For CSV/JSON files, this script will use the column called 'text' or the first column if no column called
     # 'text' is found. You can easily tweak this behavior (see below).
     #
     # In distributed training, the load_dataset function guarantee that only one local process can concurrently
     # download the dataset.
-    if data_args.dataset_name is not None:
-        # Downloading and loading a dataset from the hub.
-        raw_datasets = load_dataset(
-            data_args.dataset_name,
-            data_args.dataset_config_name,
-            cache_dir=model_args.cache_dir,
-            token=model_args.token,
-            streaming=data_args.streaming,
-            trust_remote_code=model_args.trust_remote_code,
-        )
-        if "validation" not in raw_datasets.keys():
-            raw_datasets["validation"] = load_dataset(
-                data_args.dataset_name,
-                data_args.dataset_config_name,
-                split=f"train[:{data_args.validation_split_percentage}%]",
-                cache_dir=model_args.cache_dir,
-                token=model_args.token,
-                streaming=data_args.streaming,
-                trust_remote_code=model_args.trust_remote_code,
-            )
-            raw_datasets["train"] = load_dataset(
-                data_args.dataset_name,
-                data_args.dataset_config_name,
-                split=f"train[{data_args.validation_split_percentage}%:]",
-                cache_dir=model_args.cache_dir,
-                token=model_args.token,
-                streaming=data_args.streaming,
-                trust_remote_code=model_args.trust_remote_code,
-            )
-    else:
-        data_files = {}
-        dataset_args = {}
-        if data_args.train_file is not None:
-            data_files["train"] = data_args.train_file
-        if data_args.validation_file is not None:
-            data_files["validation"] = data_args.validation_file
-        extension = (
-            data_args.train_file.split(".")[-1]
-            if data_args.train_file is not None
-            else data_args.validation_file.split(".")[-1]
-        )
-        if extension == "txt":
-            extension = "text"
-            dataset_args["keep_linebreaks"] = data_args.keep_linebreaks
-        raw_datasets = load_dataset(
+    data_files = {}
+    dataset_args = {}
+    if data_args.train_file is not None:
+        data_files["train"] = data_args.train_file
+    if data_args.validation_file is not None:
+        data_files["validation"] = data_args.validation_file
+    extension = (
+        data_args.train_file.split(".")[-1]
+        if data_args.train_file is not None
+        else data_args.validation_file.split(".")[-1]
+    )
+    if extension == "txt":
+        extension = "text"
+        dataset_args["keep_linebreaks"] = data_args.keep_linebreaks
+    raw_datasets = load_dataset(
+        extension,
+        data_files=data_files,
+        cache_dir=model_args.cache_dir,
+        token=model_args.token,
+        **dataset_args,
+    )
+    # If no validation data is there, validation_split_percentage will be used to divide the dataset.
+    if "validation" not in raw_datasets.keys():
+        raw_datasets["validation"] = load_dataset(
             extension,
             data_files=data_files,
+            split=f"train[:{data_args.validation_split_percentage}%]",
             cache_dir=model_args.cache_dir,
             token=model_args.token,
             **dataset_args,
         )
-        # If no validation data is there, validation_split_percentage will be used to divide the dataset.
-        if "validation" not in raw_datasets.keys():
-            raw_datasets["validation"] = load_dataset(
-                extension,
-                data_files=data_files,
-                split=f"train[:{data_args.validation_split_percentage}%]",
-                cache_dir=model_args.cache_dir,
-                token=model_args.token,
-                **dataset_args,
-            )
-            raw_datasets["train"] = load_dataset(
-                extension,
-                data_files=data_files,
-                split=f"train[{data_args.validation_split_percentage}%:]",
-                cache_dir=model_args.cache_dir,
-                token=model_args.token,
-                **dataset_args,
-            )
+        raw_datasets["train"] = load_dataset(
+            extension,
+            data_files=data_files,
+            split=f"train[{data_args.validation_split_percentage}%:]",
+            cache_dir=model_args.cache_dir,
+            token=model_args.token,
+            **dataset_args,
+        )
 
     # See more about loading any type of standard or custom dataset (from files, python dict, pandas DataFrame, etc) at
     # https://huggingface.co/docs/datasets/loading_datasets.
@@ -459,10 +437,12 @@ def main():
     else:
         config = CONFIG_MAPPING[model_args.model_type]()
         logger.warning("You are instantiating a new config instance from scratch.")
-        if model_args.config_overrides is not None:
-            logger.info(f"Overriding config: {model_args.config_overrides}")
-            config.update_from_string(model_args.config_overrides)
-            logger.info(f"New config: {config}")
+        overrides = (
+            f"vocab_size={model_args.kmeans_clusters}," + model_args.config_overrides
+        )
+        logger.info(f"Overriding config: {overrides}")
+        config.update_from_string(overrides)
+        logger.info(f"New config: {config}")
 
     tokenizer_kwargs = {
         "cache_dir": model_args.cache_dir,

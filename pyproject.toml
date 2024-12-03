@@ -19,6 +19,7 @@ typing-extensions = "^4.12.2"
 textgrid = "^1.6.1"
 transformers = "^4.46.3"
 evaluate = "^0.4.3"
+wandb = "^0.18.7"
 
 
 [build-system]
