@@ -34,10 +34,8 @@ from itertools import chain
 from typing import Optional
 
 import datasets
-import evaluate
 import torch
 import transformers
-import wandb
 from datasets import load_dataset
 from transformers import (
     CONFIG_MAPPING,
@@ -49,7 +47,6 @@ from transformers import (
     Trainer,
     TrainingArguments,
     default_data_collator,
-    is_torch_xla_available,
     set_seed,
 )
 from transformers.testing_utils import CaptureLogger
@@ -57,6 +54,7 @@ from transformers.trainer_utils import get_last_checkpoint
 from transformers.utils import send_example_telemetry
 from transformers.utils.versions import require_version
 
+import wandb
 from speechlm.utils import get_logger
 
 # Will error if the minimal version of Transformers is not installed. Remove at your own risks.
@@ -80,6 +78,10 @@ class ModelArguments:
     Arguments pertaining to which model/config/tokenizer we are going to fine-tune, or train from scratch.
     """
 
+    setting: str = field(
+        default="pure-2048_space",
+        metadata={"help": "Setting of LM training"},
+    )
     # Unnecessary
     model_name_or_path: Optional[str] = field(
         default=None,
@@ -103,12 +105,6 @@ class ModelArguments:
                 "Override some existing default config settings when a model is trained from scratch. Example: "
                 "n_embd=10,resid_pdrop=0.2,scale_attn_weights=false,summary_type=cls_index"
             )
-        },
-    )
-    kmeans_clusters: str = field(
-        default="2048",
-        metadata={
-            "help": ("kmeans cluster number for quantization. Example: 1024, 2048")
         },
     )
     # Unnecessary
@@ -318,7 +314,10 @@ def main():
         model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
     # Initialize wandb
-    wandb.init(project="speechlm", group="TODO", name="TODO (seed?)")
+    if training_args.report_to == ["wandb"]:
+        wandb.init(project="speechlm", group="pretraining", name=model_args.setting)
+        # enable checkpointing to wandb model registry
+        os.environ["WANDB_LOG_MODEL"] = "checkpoint"
 
     # Sending telemetry. Tracking the example usage helps us better allocate resources to maintain them. The
     # information sent is the one passed as arguments along with your Python/PyTorch versions.
@@ -437,12 +436,10 @@ def main():
     else:
         config = CONFIG_MAPPING[model_args.model_type]()
         logger.warning("You are instantiating a new config instance from scratch.")
-        overrides = (
-            f"vocab_size={model_args.kmeans_clusters}," + model_args.config_overrides
-        )
-        logger.info(f"Overriding config: {overrides}")
-        config.update_from_string(overrides)
-        logger.info(f"New config: {config}")
+        if model_args.config_overrides is not None:
+            logger.info(f"Overriding config: {model_args.config_overrides}")
+            config.update_from_string(model_args.config_overrides)
+            logger.info(f"New config: {config}")
 
     tokenizer_kwargs = {
         "cache_dir": model_args.cache_dir,
@@ -494,7 +491,10 @@ def main():
     # We resize the embeddings only when necessary to avoid index errors. If you are creating a model from scratch
     # on a small vocab and want a smaller embedding size, remove this test.
     embedding_size = model.get_input_embeddings().weight.shape[0]
-    if len(tokenizer) > embedding_size:
+    if len(tokenizer) != embedding_size:
+        logger.info(
+            f"Resizing token embedding from {len(tokenizer)} to {embedding_size}."
+        )
         model.resize_token_embeddings(len(tokenizer))
 
     # Preprocessing the datasets.
@@ -608,46 +608,47 @@ def main():
             max_train_samples = min(len(train_dataset), data_args.max_train_samples)
             train_dataset = train_dataset.select(range(max_train_samples))
 
-    if training_args.do_eval:
-        if "validation" not in tokenized_datasets:
-            raise ValueError("--do_eval requires a validation dataset")
-        eval_dataset = lm_datasets["validation"]
-        if data_args.max_eval_samples is not None:
-            max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
-            eval_dataset = eval_dataset.select(range(max_eval_samples))
+    # TODO: Implement zero-shot evaluation
+    # if training_args.do_eval:
+    #     if "validation" not in tokenized_datasets:
+    #         raise ValueError("--do_eval requires a validation dataset")
+    #     eval_dataset = lm_datasets["validation"]
+    #     if data_args.max_eval_samples is not None:
+    #         max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
+    #         eval_dataset = eval_dataset.select(range(max_eval_samples))
 
-        def preprocess_logits_for_metrics(logits, labels):
-            if isinstance(logits, tuple):
-                # Depending on the model and config, logits may contain extra tensors,
-                # like past_key_values, but logits always come first
-                logits = logits[0]
-            return logits.argmax(dim=-1)
+    #     def preprocess_logits_for_metrics(logits, labels):
+    #         if isinstance(logits, tuple):
+    #             # Depending on the model and config, logits may contain extra tensors,
+    #             # like past_key_values, but logits always come first
+    #             logits = logits[0]
+    #         return logits.argmax(dim=-1)
 
-        metric = evaluate.load("accuracy", cache_dir=model_args.cache_dir)
+    #     metric = evaluate.load("accuracy", cache_dir=model_args.cache_dir)
 
-        def compute_metrics(eval_preds):
-            preds, labels = eval_preds
-            # preds have the same shape as the labels, after the argmax(-1) has been calculated
-            # by preprocess_logits_for_metrics but we need to shift the labels
-            labels = labels[:, 1:].reshape(-1)
-            preds = preds[:, :-1].reshape(-1)
-            return metric.compute(predictions=preds, references=labels)
+    #     def compute_metrics(eval_preds):
+    #         preds, labels = eval_preds
+    #         # preds have the same shape as the labels, after the argmax(-1) has been calculated
+    #         # by preprocess_logits_for_metrics but we need to shift the labels
+    #         labels = labels[:, 1:].reshape(-1)
+    #         preds = preds[:, :-1].reshape(-1)
+    #         return metric.compute(predictions=preds, references=labels)
 
     # Initialize our Trainer
     trainer = Trainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset if training_args.do_train else None,
-        eval_dataset=eval_dataset if training_args.do_eval else None,
+        # eval_dataset=eval_dataset if training_args.do_eval else None,
         processing_class=tokenizer,
         # Data collator will default to DataCollatorWithPadding, so we change it.
         data_collator=default_data_collator,
-        compute_metrics=compute_metrics
-        if training_args.do_eval and not is_torch_xla_available()
-        else None,
-        preprocess_logits_for_metrics=preprocess_logits_for_metrics
-        if training_args.do_eval and not is_torch_xla_available()
-        else None,
+        # compute_metrics=compute_metrics
+        # if training_args.do_eval and not is_torch_xla_available()
+        # else None,
+        # preprocess_logits_for_metrics=preprocess_logits_for_metrics
+        # if training_args.do_eval and not is_torch_xla_available()
+        # else None,
     )
 
     # Training

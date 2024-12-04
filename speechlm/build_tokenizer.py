@@ -1,9 +1,9 @@
 import argparse
 import csv
 import os
-from pathlib import Path
 
 from tokenizers import Tokenizer, models, pre_tokenizers, trainers
+from transformers import GPT2Tokenizer
 
 
 def check_argv():
@@ -44,6 +44,8 @@ def build_bpe_tokenizer(
     output_path: str,
     vocab_size: int,
 ):
+    default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
+    default_tokenizer.save_pretrained(output_path)
     tokenizer = Tokenizer(models.BPE())
     tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
 
@@ -55,20 +57,23 @@ def build_bpe_tokenizer(
         reader = csv.DictReader(f)
         texts = [row["text"].strip() for row in reader]
     tokenizer.train_from_iterator(texts, trainer)
-    tokenizer.save(output_path)
-    return tokenizer
+    tokenizer.model.save(f"{output_path}")
+    # tokenizer.save(f"{output_path}/tokenizer.json")
 
 
 def build_white_tokenizer(
     output_path: str,
     vocab_size: int,
 ):
+    default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
+    default_tokenizer.save_pretrained(output_path)
     vocab = {str(i): i for i in range(vocab_size)}
     vocab["[UNK]"] = vocab_size
     tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="[UNK]"))
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
-    tokenizer.save(output_path)
-    return tokenizer
+    # clear merges.txt
+    open(f"{output_path}/merges.txt", "w").close()
+    tokenizer.model.save(f"{output_path}")
 
 
 # for testing learned tokenizer
@@ -80,14 +85,19 @@ def main():
     args = check_argv()
     train_file = f"{args.units_path}/{args.unit_type}-{args.K}.csv"
     if args.setting == "space":
-        output_path = f"{args.output_path}/{args.unit_type}-{args.K}_space.json"
+        # output_path = f"{args.output_path}/{args.unit_type}-{args.K}_space.json"
+        output_path = f"{args.output_path}/{args.unit_type}-{args.K}_space"
     else:
-        output_path = f"{args.output_path}/{args.unit_type}-{args.K}_bpe{args.bpe_vocab_size}.json"
-    os.makedirs(Path(output_path).parent, exist_ok=True)
+        # output_path = f"{args.output_path}/{args.unit_type}-{args.K}_bpe{args.bpe_vocab_size}.json"
+        output_path = (
+            f"{args.output_path}/{args.unit_type}-{args.K}_bpe{args.bpe_vocab_size}"
+        )
+    # os.makedirs(Path(output_path).parent, exist_ok=True)
+    os.makedirs(output_path, exist_ok=True)
     if args.setting == "space":
-        tokenizer = build_white_tokenizer(output_path, args.K)
+        build_white_tokenizer(output_path, args.K)
     else:  # "bpe"
-        tokenizer = build_bpe_tokenizer(train_file, output_path, args.bpe_vocab_size)
+        build_bpe_tokenizer(train_file, output_path, args.bpe_vocab_size)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ scripts/
 experiment/
 sandbox/
 nohup/
+wandb/
 
 # type stabs (automatically created via pylance)
 typings/
