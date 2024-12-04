@@ -71,10 +71,9 @@ def build_white_tokenizer(
     return tokenizer
 
 
-# for testing
+# for testing learned tokenizer
 def tokenize(tokenizer: Tokenizer, text: str):
-    encoding = tokenizer.encode(text)
-    return encoding.tokens
+    return tokenizer.encode(text).tokens
 
 
 def main():
