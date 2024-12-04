@@ -31,6 +31,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from itertools import chain
+from time import localtime, strftime
 from typing import Optional
 
 import datasets
@@ -315,7 +316,12 @@ def main():
 
     # Initialize wandb
     if training_args.report_to == ["wandb"]:
-        wandb.init(project="speechlm", group="pretraining", name=model_args.setting)
+        wandb.init(
+            project="speechlm",
+            job_type="pretraining",
+            group=model_args.setting,
+            name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
+        )
         # enable checkpointing to wandb model registry
         os.environ["WANDB_LOG_MODEL"] = "checkpoint"
 
