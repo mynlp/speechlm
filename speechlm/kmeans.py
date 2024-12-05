@@ -239,8 +239,10 @@ def save_units(
 
 def train_kmeans(args: argparse.Namespace) -> None:
     logger.info("===Train Kmeans===")
-    if os.path.exists(f"{args.kmeans_path}/embeddings.npy"):
-        with open(f"{args.kmeans_path}/embeddings.npy", mode="rb") as f:
+    embedding_path = f"{args.kmeans_path}/embeddings-{args.setting}.npy"
+    if os.path.exists(embedding_path):
+        logger.info("Embeddings found. Loading...")
+        with open(embedding_path, mode="rb") as f:
             X = pickle.load(f)
         logger.info(X.shape)
     else:
@@ -258,10 +260,10 @@ def train_kmeans(args: argparse.Namespace) -> None:
         logger.info("Extraction finished.")
         X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
         logger.info(X.shape)
-        with open(f"{args.kmeans_path}/embeddings.npy", mode="wb") as f:
+        with open(embedding_path, mode="wb") as f:
             pickle.dump(X, f)
 
-    # Train Kmeans
+    logger.info("Training Kmeans...")
     kmeans = get_km_model(n_clusters=args.K)
     kmeans.fit(X)
     # Cast to float (https://github.com/pycaret/pycaret/issues/3774)
