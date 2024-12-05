@@ -203,11 +203,22 @@ def save_units(
     kmeans: MiniBatchKMeans,
     X_dict: dict[Path, torch.Tensor],
     setting: str,
-    K: int,
     audio_root_path: str,
     boundary_root_path: str,
-    units_root_path: str,
+    units_path: str,
+    units_dedup_path: str,
 ):
+    def _dedup(text: str):
+        # e.g. "a a a b b a a c" -> "a b a c"
+        text_list = text.split()
+        dedup_text_list = []
+        for i, token in enumerate(text_list):
+            if i == 0:
+                dedup_text_list.append(token)
+            elif dedup_text_list[-1] != token:
+                dedup_text_list.append(token)
+        return " ".join(dedup_text_list)
+
     for audio_path, X in X_dict.items():
         if setting == "pure":
             clusters = kmeans.predict(X)
@@ -220,13 +231,10 @@ def save_units(
                 clusters = kmeans.predict(X)
             else:
                 clusters = []
-        units_path = generate_aligned_path(
-            Path(units_root_path) / f"{setting}-{K}", Path(audio_root_path), audio_path
-        )
-        os.makedirs(units_path.parent, exist_ok=True)
-        with open(units_path, "w") as f:
-            for c in list(clusters):
-                f.write(str(c) + "\n")
+        with open(units_path, "a") as f, open(units_dedup_path, "a") as g:
+            cluster_str = " ".join([str(c) for c in list(clusters)])
+            f.write(f"{audio_path.stem},{cluster_str}" + "\n")
+            g.write(f"{audio_path.stem},{_dedup(cluster_str)}" + "\n")
 
 
 def train_kmeans(args: argparse.Namespace) -> None:
@@ -258,8 +266,14 @@ def train_kmeans(args: argparse.Namespace) -> None:
 
 
 def inference_with_kmeans(args: argparse.Namespace):
-    os.makedirs(args.units_path, exist_ok=True)
     logger.info("===Inference with Kmeans===")
+    os.makedirs(args.units_path, exist_ok=True)
+    units_path = f"{args.units_path}/{args.setting}-{args.K}.csv"
+    units_dedup_path = f"{args.units_path}/{args.setting}-{args.K}_dedup.csv"
+    with open(units_path, "w") as f:
+        f.write("id,text\n")
+    with open(units_dedup_path, "w") as f:
+        f.write("id,text\n")
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
@@ -283,10 +297,10 @@ def inference_with_kmeans(args: argparse.Namespace):
             kmeans,
             X_dict,
             args.setting,
-            args.K,
             args.audio_path,
             args.boundary_path,
-            args.units_path,
+            units_path,
+            units_dedup_path,
         )
         base += offset
         pbar.update(offset)
