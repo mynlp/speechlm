@@ -239,20 +239,27 @@ def save_units(
 
 def train_kmeans(args: argparse.Namespace) -> None:
     logger.info("===Train Kmeans===")
-    logger.info(f"Extracting {args.setting} embeddings...")
-    audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
-    X_dict = get_embeddings(
-        args.setting,
-        args.ssl_model,
-        args.audio_path,
-        audio_path_list,
-        args.boundary_path,
-        args.layer,
-        args.batch_size,
-    )
-    logger.info("Extraction finished.")
-    X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
-    logger.info(X.shape)
+    if os.path.exists(f"{args.kmeans_path}/embeddings.npy"):
+        with open(f"{args.kmeans_path}/embeddings.npy", mode="rb") as f:
+            X = pickle.load(f)
+        logger.info(X.shape)
+    else:
+        logger.info(f"Extracting {args.setting} embeddings...")
+        audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
+        X_dict = get_embeddings(
+            args.setting,
+            args.ssl_model,
+            args.audio_path,
+            audio_path_list,
+            args.boundary_path,
+            args.layer,
+            args.batch_size,
+        )
+        logger.info("Extraction finished.")
+        X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
+        logger.info(X.shape)
+        with open(f"{args.kmeans_path}/embeddings.npy", mode="wb") as f:
+            pickle.dump(X, f)
 
     # Train Kmeans
     kmeans = get_km_model(n_clusters=args.K)
