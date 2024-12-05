@@ -1,28 +1,15 @@
 import argparse
+import csv
 import os
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 from matplotlib import pyplot as plt
-from tqdm import tqdm
 
 from speechlm.utils import get_logger
 
 logger = get_logger()
-
-
-def extract_units(unit_list: list[str], dedup: bool = False) -> list[str]:
-    units: list[str] = []
-    for unit in unit_list:
-        if dedup:
-            if len(units) == 0:
-                units.append(unit)
-            elif units[-1] != unit:
-                units.append(unit)
-        else:
-            units.append(unit)
-    return units
 
 
 def plot_unit_freq(units: list[str], plot_path: str):
@@ -38,15 +25,22 @@ def plot_unit_freq(units: list[str], plot_path: str):
     plt.close()
 
 
+def extract_units(units_path: Path) -> list[str]:
+    units: list[str] = []
+    with units_path.open() as f:
+        data = csv.DictReader(f)
+        for row in data:
+            units += [unit.strip() for unit in row["text"].split()]
+    return units
+
+
 def main(args: argparse.Namespace):
     units: list[str] = []
     units_dedup: list[str] = []
-    units_path = Path(args.units_path) / f"{args.unit_type}-{args.K}"
-    for p in tqdm(list(units_path.glob("**/*.txt"))):
-        with open(p) as f:
-            unit_list: list[str] = [line.strip() for line in f.readlines()]
-        units += extract_units(unit_list)
-        units_dedup += extract_units(unit_list, dedup=True)
+    units_path = Path(args.units_path) / f"{args.unit_type}-{args.K}.csv"
+    units_dedup_path = Path(args.units_path) / f"{args.unit_type}-{args.K}_dedup.csv"
+    units = extract_units(units_path)
+    units_dedup = extract_units(units_dedup_path)
     logger.info(f"Unit type: \t{args.unit_type}")
     logger.info(f"#(token): \t{len(units):,}")
     logger.info(f"#(token_dedup): {len(units_dedup):,}")
@@ -65,15 +59,15 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--K",
-        default="2048",
+        default="1024",
     )
     parser.add_argument(
         "--units_path",
-        default="/data/skando/speechLM/experiment/units/LibriLight/small-segmented",
+        default="/data/skando/speechLM/experiment/units/LibriSpeech/train-clean-360",
     )
     parser.add_argument(
         "--output_path",
-        default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriLight/small-segmented",
+        default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriSpeech/train-clean-360",
     )
     args = parser.parse_args()
     main(args)
