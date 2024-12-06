@@ -10,23 +10,24 @@ logger = get_logger()
 
 def main(args: argparse.Namespace):
     # TODO: current pure
-    Ks = [
-        64,
-        128,
-        512,
-        1024,
-        2048,
-    ]
-    # TODO: current phoneme
-    # Ks = [64, 256, 1024, 2048]
     # TODO: current word
-    # Ks = [1024, 2048, 4096, 8192, 16384]
+    # Ks = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]
     distortions = []
+    if args.unit_type == "pure":
+        Ks = [64, 128, 256, 512, 1024, 2048]
+        labels = 18088388
+    elif args.unit_type == "phoneme":
+        Ks = [64, 128, 256, 512, 1024, 2048, 4096]
+        labels = 4489428
+    else:  # "word"
+        Ks = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+        labels = 4489428
+        labels = 1221077
     for K in Ks:
         with open(f"{args.kmeans_path}/{args.unit_type}-{K}.pickle", mode="rb") as f:
             kmeans = pickle.load(f)
 
-        distortions.append(kmeans.inertia_)
+        distortions.append(kmeans.inertia_ / labels)
 
     plt.plot(Ks, distortions, marker="o")
     plt.xlabel("Number of clusters")
