@@ -10,7 +10,7 @@ logger = get_logger()
 
 
 def main(args: argparse.Namespace):
-    Ks = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]
+    Ks = [8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]
     distortions_map = {}
     for unit_type in ["pure", "phoneme", "word"]:
         distortions = []
