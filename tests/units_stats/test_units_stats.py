@@ -1,4 +1,4 @@
-from speechlm.analysis.units_stats import extract_units
+from speechlm.analysis.units_zipf import extract_units
 
 
 def test_extract_units():
