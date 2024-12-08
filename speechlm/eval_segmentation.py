@@ -14,6 +14,8 @@ def get_boundaries_from_boundary_file(path: Path) -> list[bool]:
     with path.open() as f:
         # intervals should be in [10ms], so divide values (in [ms]) by 10.
         intervals = [(0, int(float(line.strip())) // 10, "") for line in f]
+    if len(intervals) == 0:
+        return [True]
     return eval.intervals_to_boundaries(intervals)
 
 
@@ -61,13 +63,13 @@ def evaluate(gold_root_path: Path, pred_root_path: Path, unit: str):
 
 
 def main(args: argparse.Namespace):
-    evaluate(Path(args.gold_path), Path(args.pred_path) / args.unit, args.unit)
+    evaluate(Path(args.gold_path), Path(args.pred_path) / args.unit_type, args.unit_type)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--unit",
+        "--unit_type",
         help="choose unit type",
         default="word",
         choices=["word", "phoneme"],

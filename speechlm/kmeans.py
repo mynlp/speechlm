@@ -260,6 +260,7 @@ def train_kmeans(args: argparse.Namespace) -> None:
         logger.info("Extraction finished.")
         X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
         logger.info(X.shape)
+        # TODO: control saving because it eats up too many memory (52GB at the largest (=pure)).
         with open(embedding_path, mode="wb") as f:
             pickle.dump(X, f)
 
@@ -376,7 +377,9 @@ if __name__ == "__main__":
     # TODO: add arguments
     args = parser.parse_args()
 
-    logger.info("Starting kmeans script")
-    logger.info("Created output directories")
+    logger.info("===Starting kmeans script===")
+    logger.info(f"Mode:    {args.mode}")
+    logger.info(f"Setting: {args.setting}")
+    logger.info(f"K:       {args.K}")
 
     main(args)
