@@ -60,7 +60,7 @@ def extract_boundary_level_features(
     features: torch.Tensor, boundaries: list[float]
 ) -> torch.Tensor:
     if not boundaries:
-        return torch.zeros(0, features.size()[1])  # TBD: fix magic dimension
+        return torch.zeros(0, features.size()[1])
     pooled_feature_list: list[torch.Tensor] = []
     idx_1 = 0
     for i in range(len(boundaries) - 1):
@@ -160,17 +160,17 @@ def get_embeddings(
             )
 
             if setting == "pure":
-                for i, audio_path in enumerate(audio_paths):
-                    features = features_batch[-1][i]
-                    length = length_batch[i]
+                for audio_path, features, length in zip(
+                    audio_paths, features_batch[-1], length_batch
+                ):
                     assert_nan_inf(features, audio_path.stem)
                     boundary_level_features_dict[audio_path] = features.cpu()[
                         : int(length.cpu())
                     ]
             else:
-                for i, audio_path in enumerate(audio_paths):
-                    features = features_batch[-1][i]
-                    length = length_batch[i]
+                for audio_path, features, length in zip(
+                    audio_paths, features_batch[-1], length_batch
+                ):
                     boundary_path = generate_aligned_path(
                         Path(boundary_root_path) / setting,
                         Path(audio_root_path),
@@ -183,19 +183,13 @@ def get_embeddings(
                         continue
                     boundaries = read_boundary_file(boundary_path)
                     boundary_level_features = extract_boundary_level_features(
-                        features, boundaries
+                        features.cpu()[: int(length.cpu())], boundaries
                     )
                     assert_nan_inf(boundary_level_features, audio_path.stem)
                     assert boundary_level_features.size()[0] == len(
                         boundaries
                     ), audio_path.stem
-                    boundary_level_features_dict[audio_path] = (
-                        boundary_level_features.cpu()
-                    )
-
-            # Freeing memory
-            del waveforms, lengths
-            torch.cuda.empty_cache()
+                    boundary_level_features_dict[audio_path] = boundary_level_features
 
     return boundary_level_features_dict
 
