@@ -140,6 +140,7 @@ def get_embeddings(
     logger.info(f"Loading {ssl_model}...")
     model = bundle.get_model()
     model.to(cuda)
+    model.eval()
 
     logger.info("Creating DataLoader...")
     dataset = AudioDataset(audio_path_list, disable_log)
@@ -164,7 +165,7 @@ def get_embeddings(
                     length = length_batch[i]
                     assert_nan_inf(features, audio_path.stem)
                     boundary_level_features_dict[audio_path] = features.cpu()[
-                        : int(length)
+                        : int(length.cpu())
                     ]
             else:
                 for i, audio_path in enumerate(audio_paths):
@@ -376,6 +377,8 @@ if __name__ == "__main__":
     )
     # TODO: add arguments
     args = parser.parse_args()
+
+    logger.info(args)
 
     logger.info("===Starting kmeans script===")
     logger.info(f"Mode:    {args.mode}")
