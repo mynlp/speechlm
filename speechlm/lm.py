@@ -48,6 +48,7 @@ from transformers import (
     Trainer,
     TrainingArguments,
     default_data_collator,
+    is_torch_xla_available,
     set_seed,
 )
 from transformers.testing_utils import CaptureLogger
@@ -210,11 +211,13 @@ class DataTrainingArguments:
     train_file: Optional[str] = field(
         default=None, metadata={"help": "The input training data file (a text file)."}
     )
-    # Unnecessary
     validation_file: Optional[str] = field(
         default=None,
         metadata={
-            "help": "An optional input evaluation data file to evaluate the perplexity on (a text file)."
+            "help": (
+                "An optional input evaluation data file to evaluate (specify one of zerospeech challenge set)."
+                "In validation while training, only one challenge set is allowed to keep the implemenation simple."
+            )
         },
     )
     max_train_samples: Optional[int] = field(
@@ -226,7 +229,6 @@ class DataTrainingArguments:
             )
         },
     )
-    # Unnecessary
     max_eval_samples: Optional[int] = field(
         default=None,
         metadata={
@@ -508,8 +510,8 @@ def main():
     if training_args.do_train:
         column_names = list(raw_datasets["train"].features)
     else:
-        column_names = list(raw_datasets["validation"].features)
-    text_column_name = "text" if "text" in column_names else column_names[0]
+        # Don't remove anything from validation set
+        column_names = []
 
     # since this will be pickled to avoid _LazyModule error in Hasher force logger loading before tokenize_function
     tok_logger = transformers.utils.logging.get_logger(
@@ -518,7 +520,7 @@ def main():
 
     def tokenize_function(examples):
         with CaptureLogger(tok_logger) as cl:
-            output = tokenizer(examples[text_column_name])
+            output = tokenizer(examples["text"])
         # clm input could be much much longer than block_size
         if "Token indices sequence length is longer than the" in cl.out:
             tok_logger.warning(
@@ -615,30 +617,30 @@ def main():
             train_dataset = train_dataset.select(range(max_train_samples))
 
     # TODO: Implement zero-shot evaluation
-    # if training_args.do_eval:
-    #     if "validation" not in tokenized_datasets:
-    #         raise ValueError("--do_eval requires a validation dataset")
-    #     eval_dataset = lm_datasets["validation"]
-    #     if data_args.max_eval_samples is not None:
-    #         max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
-    #         eval_dataset = eval_dataset.select(range(max_eval_samples))
+    if training_args.do_eval:
+        if "validation" not in tokenized_datasets:
+            raise ValueError("--do_eval requires a validation dataset")
+        eval_dataset = lm_datasets["validation"]
+        if data_args.max_eval_samples is not None:
+            max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
+            eval_dataset = eval_dataset.select(range(max_eval_samples))
 
-    #     def preprocess_logits_for_metrics(logits, labels):
-    #         if isinstance(logits, tuple):
-    #             # Depending on the model and config, logits may contain extra tensors,
-    #             # like past_key_values, but logits always come first
-    #             logits = logits[0]
-    #         return logits.argmax(dim=-1)
+        def preprocess_logits_for_metrics(logits, labels):
+            if isinstance(logits, tuple):
+                # Depending on the model and config, logits may contain extra tensors,
+                # like past_key_values, but logits always come first
+                logits = logits[0]
+            return logits.argmax(dim=-1)
 
-    #     metric = evaluate.load("accuracy", cache_dir=model_args.cache_dir)
+        def compute_metrics(eval_preds):
+            logits, _ = eval_preds
+            logits_correct = logits[::2]
+            logits_incorrect = logits[1::2]
 
-    #     def compute_metrics(eval_preds):
-    #         preds, labels = eval_preds
-    #         # preds have the same shape as the labels, after the argmax(-1) has been calculated
-    #         # by preprocess_logits_for_metrics but we need to shift the labels
-    #         labels = labels[:, 1:].reshape(-1)
-    #         preds = preds[:, :-1].reshape(-1)
-    #         return metric.compute(predictions=preds, references=labels)
+            # Odds are the correct answers
+            predictions = (logits_correct > logits_incorrect).astype(int)
+
+            return {"accuracy": predictions.mean()}
 
     # Initialize our Trainer
     trainer = Trainer(
@@ -649,12 +651,12 @@ def main():
         processing_class=tokenizer,
         # Data collator will default to DataCollatorWithPadding, so we change it.
         data_collator=default_data_collator,
-        # compute_metrics=compute_metrics
-        # if training_args.do_eval and not is_torch_xla_available()
-        # else None,
-        # preprocess_logits_for_metrics=preprocess_logits_for_metrics
-        # if training_args.do_eval and not is_torch_xla_available()
-        # else None,
+        compute_metrics=compute_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
+        preprocess_logits_for_metrics=preprocess_logits_for_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
     )
 
     # Training
