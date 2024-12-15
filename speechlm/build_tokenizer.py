@@ -73,7 +73,10 @@ def build_white_tokenizer(
     vocab = {str(i): i for i in range(vocab_size)}
     n = len(vocab)
     vocab["<unk>"] = n
+    vocab["<pad>"] = n + 1
     tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
+    tokenizer.enable_padding(pad_id=n + 1, pad_token="<pad>")
+    tokenizer.add_special_tokens(["<unk>", "<pad>"])
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
     hf_tokenizer = PreTrainedTokenizerFast(
         tokenizer_object=tokenizer, unk_token="<unk>"
