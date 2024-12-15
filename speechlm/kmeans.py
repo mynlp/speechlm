@@ -278,7 +278,7 @@ def inference_with_kmeans(args: argparse.Namespace):
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
     audio_path_list = list(Path(args.audio_path).glob(f"**/*.{args.extension}"))
-    offset = len(audio_path_list) // 1000
+    offset = 10000
     base = 0
     pbar = tqdm(total=len(audio_path_list))
     boundary_dict = (
