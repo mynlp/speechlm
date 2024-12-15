@@ -281,7 +281,9 @@ def inference_with_kmeans(args: argparse.Namespace):
     offset = len(audio_path_list) // 1000
     base = 0
     pbar = tqdm(total=len(audio_path_list))
-    boundary_dict = read_boundary_file(args.boundary_path)
+    boundary_dict = (
+        {} if args.setting == "pure" else read_boundary_file(args.boundary_path)
+    )
     while base < len(audio_path_list):
         audio_path_list_batch = audio_path_list[base : base + offset]
         X_dict = get_embeddings(
