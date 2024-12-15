@@ -14,7 +14,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from speechlm.utils import generate_aligned_path, get_logger
+from speechlm.utils import get_logger
 
 logger = get_logger()
 
@@ -44,12 +44,15 @@ def get_km_model(
     )
 
 
-def read_boundary_file(boundary_path: Path) -> list[float]:
-    boundaries: list[float] = []
-    with boundary_path.open() as f:
-        for line in f:
-            boundaries.append(float(line.strip()))
-    return boundaries
+def read_boundary_file(boundary_path: str) -> dict[str, list[float]]:
+    boundary_dict: dict[str, list[float]] = {}
+    with open(boundary_path) as f:
+        for i, line in enumerate(f):
+            if i == 0:
+                continue
+            audio_path, boundary = line.split("\t")
+            boundary_dict[audio_path] = [float(b) for b in boundary.strip().split(" ")]
+    return boundary_dict
 
 
 def convert_to_feat_idx(b: float):
@@ -124,7 +127,7 @@ def get_embeddings(
     ssl_model: str,
     audio_root_path: str,
     audio_path_list: list[Path],
-    boundary_root_path: str,
+    boundary_dict: dict[str, list[float]],
     layer: int,
     batch_size: int,
     disable_log: bool = False,
@@ -171,17 +174,12 @@ def get_embeddings(
                 for audio_path, features, length in zip(
                     audio_paths, features_batch[-1], length_batch
                 ):
-                    boundary_path = generate_aligned_path(
-                        Path(boundary_root_path) / setting,
-                        Path(audio_root_path),
-                        audio_path,
-                    )
-                    if not boundary_path.exists():
+                    boundaries = boundary_dict.get(str(audio_path), [])
+                    if not boundaries:
                         logger.info(
-                            f"Boundary file not found, so skip this case: {boundary_path.stem}"
+                            f"Boundary file not found, so skip this case: {audio_path}"
                         )
                         continue
-                    boundaries = read_boundary_file(boundary_path)
                     boundary_level_features = extract_boundary_level_features(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
@@ -199,7 +197,7 @@ def save_units(
     X_dict: dict[Path, torch.Tensor],
     setting: str,
     audio_root_path: str,
-    boundary_root_path: str,
+    boundary_dict: dict[str, list[float]],
     units_path: str,
     units_dedup_path: str,
 ):
@@ -218,10 +216,7 @@ def save_units(
         if setting == "pure":
             clusters = kmeans.predict(X)
         else:
-            boundary_path = generate_aligned_path(
-                Path(boundary_root_path) / setting, Path(audio_root_path), audio_path
-            )
-            boundaries = read_boundary_file(boundary_path)
+            boundaries = boundary_dict.get(str(audio_path), [])
             if len(boundaries):
                 clusters = kmeans.predict(X)
             else:
@@ -242,7 +237,7 @@ def train_kmeans(args: argparse.Namespace) -> None:
         logger.info(X.shape)
     else:
         logger.info(f"Extracting {args.setting} embeddings...")
-        audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
+        audio_path_list = list(Path(args.audio_path).glob(f"**/*.{args.extension}"))
         X_dict = get_embeddings(
             args.setting,
             args.ssl_model,
@@ -282,10 +277,11 @@ def inference_with_kmeans(args: argparse.Namespace):
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
-    audio_path_list = list(Path(args.audio_path).glob("**/*.flac"))
+    audio_path_list = list(Path(args.audio_path).glob(f"**/*.{args.extension}"))
     offset = len(audio_path_list) // 1000
     base = 0
     pbar = tqdm(total=len(audio_path_list))
+    boundary_dict = read_boundary_file(args.boundary_path)
     while base < len(audio_path_list):
         audio_path_list_batch = audio_path_list[base : base + offset]
         X_dict = get_embeddings(
@@ -293,7 +289,7 @@ def inference_with_kmeans(args: argparse.Namespace):
             args.ssl_model,
             args.audio_path,
             audio_path_list_batch,
-            args.boundary_path,
+            boundary_dict,
             args.layer,
             args.batch_size,
             disable_log=True,
@@ -303,7 +299,7 @@ def inference_with_kmeans(args: argparse.Namespace):
             X_dict,
             args.setting,
             args.audio_path,
-            args.boundary_path,
+            boundary_dict,
             units_path,
             units_dedup_path,
         )
@@ -369,7 +365,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--batch_size", help="batch size for loading audio files", default=32, type=int
     )
-    # TODO: add arguments
+    parser.add_argument(
+        "--extension", help="audio file extension", default="flac", type=str
+    )
     args = parser.parse_args()
 
     logger.info(args)
