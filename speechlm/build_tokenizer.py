@@ -3,7 +3,7 @@ import csv
 import os
 
 from tokenizers import Tokenizer, models, pre_tokenizers, trainers
-from transformers import GPT2Tokenizer
+from transformers import GPT2Tokenizer, PreTrainedTokenizerFast
 
 
 def check_argv():
@@ -23,6 +23,7 @@ def check_argv():
         type=int,
         default="2048",
     )
+    parser.add_argument("--dedup", action="store_true")
     parser.add_argument(
         "--bpe_vocab_size",
         type=int,
@@ -65,34 +66,39 @@ def build_white_tokenizer(
     output_path: str,
     vocab_size: int,
 ):
-    default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
-    default_tokenizer.save_pretrained(output_path)
-    vocab = {str(i): i for i in range(vocab_size)}
-    vocab["[UNK]"] = vocab_size
-    tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="[UNK]"))
-    tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
+    # default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
+    # default_tokenizer.save_pretrained(output_path)
     # clear merges.txt
-    open(f"{output_path}/merges.txt", "w").close()
-    tokenizer.model.save(f"{output_path}")
+    # open(f"{output_path}/merges.txt", "w").close()
+    vocab = {str(i): i for i in range(vocab_size)}
+    n = len(vocab)
+    vocab["<unk>"] = n
+    tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
+    tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
+    hf_tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=tokenizer, unk_token="<unk>"
+    )
+
+    hf_tokenizer.save_pretrained(f"{output_path}")
 
 
 # for testing learned tokenizer
-def tokenize(tokenizer: Tokenizer, text: str):
-    return tokenizer.encode(text).tokens
+def tokenize(tokenizer: GPT2Tokenizer, text: str):
+    encoded_input = tokenizer(text)["input_ids"]
+    return tokenizer.decode(encoded_input).split()
 
 
 def main():
     args = check_argv()
-    train_file = f"{args.units_path}/{args.unit_type}-{args.K}.csv"
-    if args.setting == "space":
-        # output_path = f"{args.output_path}/{args.unit_type}-{args.K}_space.json"
-        output_path = f"{args.output_path}/{args.unit_type}-{args.K}_space"
+    if args.dedup:
+        setting = f"{args.unit_type}-{args.K}_dedup"
     else:
-        # output_path = f"{args.output_path}/{args.unit_type}-{args.K}_bpe{args.bpe_vocab_size}.json"
-        output_path = (
-            f"{args.output_path}/{args.unit_type}-{args.K}_bpe{args.bpe_vocab_size}"
-        )
-    # os.makedirs(Path(output_path).parent, exist_ok=True)
+        setting = f"{args.unit_type}-{args.K}"
+    train_file = f"{args.units_path}/{setting}.csv"
+    if args.setting == "space":
+        output_path = f"{args.output_path}/{setting}_space"
+    else:
+        output_path = f"{args.output_path}/{setting}_bpe{args.bpe_vocab_size}"
     os.makedirs(output_path, exist_ok=True)
     if args.setting == "space":
         build_white_tokenizer(output_path, args.K)
