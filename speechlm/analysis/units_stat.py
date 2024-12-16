@@ -25,9 +25,9 @@ def get_stats(args: argparse.Namespace, K: int, dedup: bool):
         units_path = Path(args.units_path) / f"{args.unit_type}-{K}.csv"
     totals = get_totals(units_path)
     if dedup:
-        return f"{K},dedup,{sum(totals)},{sum(totals) / len(totals)}\n"
+        return f"{K},dedup,{sum(totals)},{round(sum(totals) / len(totals))}\n"
     else:
-        return f"{K},asis,{sum(totals)},{sum(totals) / len(totals)}\n"
+        return f"{K},asis,{sum(totals)},{round(sum(totals) / len(totals))}\n"
 
 
 def main(args: argparse.Namespace, logger: Logger):
