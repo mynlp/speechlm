@@ -79,7 +79,9 @@ def build_white_tokenizer(
     tokenizer.add_special_tokens(["<unk>", "<pad>"])
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
     hf_tokenizer = PreTrainedTokenizerFast(
-        tokenizer_object=tokenizer, unk_token="<unk>"
+        tokenizer_object=tokenizer,
+        unk_token="<unk>",
+        pad_token="<pad>",
     )
 
     hf_tokenizer.save_pretrained(f"{output_path}")
