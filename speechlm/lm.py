@@ -491,6 +491,9 @@ def main():
             f"Training new model from scratch - Total size={n_params/2**20:.2f}M params"
         )
 
+    # Don't save artifact
+    wandb.watch(model, log=None)
+
     # We resize the embeddings only when necessary to avoid index errors. If you are creating a model from scratch
     # on a small vocab and want a smaller embedding size, remove this test.
     embedding_size = model.get_input_embeddings().weight.shape[0]
