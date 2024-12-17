@@ -5,7 +5,7 @@ import os
 import shutil
 
 # set path to the directory containing the directories to split
-path = "../../../dataset/LibriLight/large-segmented"
+path = "../../../dataset/LibriLight/medium-segmented"
 
 # create the list of directories inside path
 dir_list = list(

@@ -1,0 +1,36 @@
+# This script merges the small, medium, and large subsets of LibriLight into a single file.
+
+import os
+from pathlib import Path
+
+from tqdm import tqdm
+
+path = Path("../../experiment/units/LibriLight")
+
+unit_files = os.listdir(path / "medium-segmented/merged")
+for unit_file in tqdm(unit_files):
+    if unit_file.startswith("pure"):
+        continue
+    output_path = path / unit_file
+    if output_path.exists():
+        continue
+    with open(output_path, "w") as f:
+        with open(path / "large-segmented/merged" / unit_file, "r") as g:
+            for line in g:
+                f.write(line)
+        with open(path / "medium-segmented/merged" / unit_file, "r") as g:
+            i = 0
+            # skip the first row
+            for line in g:
+                if i == 0:
+                    i += 1
+                    continue
+                f.write(line)
+        with open(path / "small-segmented" / unit_file, "r") as g:
+            i = 0
+            # skip the first row
+            for line in g:
+                if i == 0:
+                    i += 1
+                    continue
+                f.write(line)

@@ -6,11 +6,13 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-path = Path("../../experiment/units/LibriLight/large-segmented")
+path = Path("../../experiment/units/LibriLight/medium-segmented")
 
 # list up all the files inside path
 unit_files = os.listdir(path / "split0")
 for unit_file in tqdm(unit_files):
+    if unit_file.startswith("pure"):
+        continue
     to_merge = [path / f"split{i}" / unit_file for i in range(8)]
     output_path = path / "merged" / unit_file
     output_path.parent.mkdir(parents=True, exist_ok=True)
