@@ -189,6 +189,10 @@ def get_embeddings(
                     ), audio_path.stem
                     boundary_level_features_dict[audio_path] = boundary_level_features
 
+    # Enable log again
+    if disable_log:
+        logger.disabled = False
+
     return boundary_level_features_dict
 
 
