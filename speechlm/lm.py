@@ -254,6 +254,12 @@ class DataTrainingArguments:
         default=False,
         metadata={"help": "Overwrite the cached training and evaluation sets"},
     )
+    validation_split_percentage: Optional[int] = field(
+        default=5,
+        metadata={
+            "help": "The percentage of the train set used as validation set in case there's no validation split"
+        },
+    )
     preprocessing_num_workers: Optional[int] = field(
         default=None,
         metadata={"help": "The number of processes to use for the preprocessing."},
@@ -394,6 +400,7 @@ def main():
         data_files=data_files,
         cache_dir=model_args.cache_dir,
         token=model_args.token,
+        delimiter="\t",
         **dataset_args,
     )
     # If no validation data is there, validation_split_percentage will be used to divide the dataset.
@@ -404,6 +411,7 @@ def main():
             split=f"train[:{data_args.validation_split_percentage}%]",
             cache_dir=model_args.cache_dir,
             token=model_args.token,
+            delimiter="\t",
             **dataset_args,
         )
         raw_datasets["train"] = load_dataset(
@@ -412,6 +420,7 @@ def main():
             split=f"train[{data_args.validation_split_percentage}%:]",
             cache_dir=model_args.cache_dir,
             token=model_args.token,
+            delimiter="\t",
             **dataset_args,
         )
 
@@ -635,6 +644,7 @@ def main():
             max_train_samples = min(len(train_dataset), data_args.max_train_samples)
             train_dataset = train_dataset.select(range(max_train_samples))
 
+    # Zero resource evaluation (TBD: somehow out-of-memory error, so currently disabled)
     if training_args.do_eval:
         if "validation" not in lm_datasets:
             raise ValueError("--do_eval requires a validation dataset")
@@ -655,7 +665,7 @@ def main():
 
     data_collator = DataCollatorForLanguageModeling(
         tokenizer=tokenizer,
-        mlm=False,  # GPT-2は自己回帰型モデルなので、mlm=False
+        mlm=False,
     )
 
     # Initialize our Trainer
