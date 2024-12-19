@@ -5,19 +5,23 @@ from pathlib import Path
 
 from tqdm import tqdm
 
+
+def replace_line(line: str) -> str:
+    # replace the last "," with "\t"
+    id, units = line.rsplit(",", 1)
+    return f"{id}\t{units}"
+
+
 path = Path("../../experiment/units/LibriLight")
+
 
 unit_files = os.listdir(path / "medium-segmented/merged")
 for unit_file in tqdm(unit_files):
-    if unit_file.startswith("pure"):
-        continue
     output_path = path / unit_file
-    if output_path.exists():
-        continue
     with open(output_path, "w") as f:
         with open(path / "large-segmented/merged" / unit_file, "r") as g:
             for line in g:
-                f.write(line)
+                f.write(replace_line(line))
         with open(path / "medium-segmented/merged" / unit_file, "r") as g:
             i = 0
             # skip the first row
@@ -25,7 +29,7 @@ for unit_file in tqdm(unit_files):
                 if i == 0:
                     i += 1
                     continue
-                f.write(line)
+                f.write(replace_line(line))
         with open(path / "small-segmented" / unit_file, "r") as g:
             i = 0
             # skip the first row
@@ -33,4 +37,4 @@ for unit_file in tqdm(unit_files):
                 if i == 0:
                     i += 1
                     continue
-                f.write(line)
+                f.write(replace_line(line))
