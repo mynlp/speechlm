@@ -15,12 +15,29 @@ def generate_line(d: dict[str, str], columns: list[str]):
 # create dict for gold csv with keys (id, voice, correct)
 dataset = defaultdict(lambda: defaultdict(lambda: defaultdict(dict[str, str])))
 dataset_path = Path("/data/skando/dataset/sLM21/syntactic/dev")
+group_num = 8
 gold_csv = dataset_path / "gold.csv"
 with gold_csv.open() as f:
     reader = csv.DictReader(f)
     columns = list(reader.fieldnames)
+    groups = 0
     for row in reader:
-        dataset[row["id"]][row["voice"]][row["correct"]] = row
+        if groups == 0:
+            if row["id"] not in dataset:
+                id = row["id"]
+                dataset[id][row["voice"]][row["correct"]] = row
+            else:
+                sub_id = 0
+                while id in dataset:
+                    sub_id += 1
+                    id = f"{row['id']}-{sub_id}"
+                dataset[id][row["voice"]][row["correct"]] = row
+        elif groups < group_num:
+            assert id.startswith(row["id"])
+            dataset[id][row["voice"]][row["correct"]] = row
+            if groups == group_num - 1:
+                groups = -1
+        groups += 1
 columns.append("text")
 
 
