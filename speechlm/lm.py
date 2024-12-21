@@ -321,7 +321,7 @@ def main():
     if training_args.report_to == ["wandb"]:
         wandb.init(
             project="speechlm",
-            job_type="pretraining",
+            job_type="sandbox",
             group=model_args.setting,
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
@@ -500,9 +500,6 @@ def main():
             f"Training new model from scratch - Total size={n_params/2**20:.2f}M params"
         )
 
-    # Don't save artifact
-    wandb.watch(model, log=None)
-
     # We resize the embeddings only when necessary to avoid index errors. If you are creating a model from scratch
     # on a small vocab and want a smaller embedding size, remove this test.
     embedding_size = model.get_input_embeddings().weight.shape[0]
@@ -553,7 +550,7 @@ def main():
         with CaptureLogger(tok_logger) as cl:
             output = tokenizer(
                 examples["text"],
-                padding="max_length",
+                padding="longest",
                 truncation=True,
                 max_length=block_size,
                 return_tensors="pt",
