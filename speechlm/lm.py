@@ -326,7 +326,7 @@ def main():
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
         # enable checkpointing to wandb model registry
-        os.environ["WANDB_LOG_MODEL"] = "checkpoint"
+        # os.environ["WANDB_LOG_MODEL"] = "checkpoint"
 
     # Sending telemetry. Tracking the example usage helps us better allocate resources to maintain them. The
     # information sent is the one passed as arguments along with your Python/PyTorch versions.
