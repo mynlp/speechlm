@@ -363,7 +363,7 @@ def main():
     if training_args.report_to == ["wandb"]:
         wandb.init(
             project="speechlm",
-            job_type="sandbox",
+            job_type="pretraining",
             group=model_args.setting,
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
