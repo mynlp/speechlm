@@ -4,6 +4,13 @@ import csv
 from collections import defaultdict
 from pathlib import Path
 
+dataset_path = Path("../../../dataset/sLM21/lexical/test")
+group_num = 8
+units_path = Path("../../experiment/units/sLM21/lexical/test")
+output_dir = Path("../../experiment/evalset/sLM21/lexical/test")
+
+output_dir.mkdir(parents=True, exist_ok=True)
+
 
 def generate_line(d: dict[str, str], columns: list[str]):
     line = ""
@@ -14,8 +21,6 @@ def generate_line(d: dict[str, str], columns: list[str]):
 
 # create dict for gold csv with keys (id, voice, correct)
 dataset = defaultdict(lambda: defaultdict(lambda: defaultdict(dict[str, str])))
-dataset_path = Path("/data/skando/dataset/sLM21/syntactic/dev")
-group_num = 8
 gold_csv = dataset_path / "gold.csv"
 with gold_csv.open() as f:
     reader = csv.DictReader(f)
@@ -42,17 +47,13 @@ columns.append("text")
 
 
 # create evalset by concatenating units
-units_path = Path("/data/skando/speechLM/experiment/units/sLM21/syntactic/dev/")
 for units_csv in units_path.iterdir():
     if "csv" not in units_csv.name:
         continue
     if "dedup" not in units_csv.name:
         continue
 
-    output_path = Path(
-        f"/data/skando/speechLM/experiment/evalset/sLM21/syntactic/dev/{units_csv.name}"
-    )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / units_csv.name
 
     units_dict = {}
     with units_csv.open() as f:
