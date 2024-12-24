@@ -18,8 +18,8 @@ evalset_path_dict = {
     "blimp_dev": "sLM21/syntactic/dev",
     "wuggy_dev": "sLM21/lexical/dev",
     "prosaudit_dev": "prosaudit/english/dev",
-    # "tSC": "StoryCloze/tSC",
-    # "sSC": "StoryCloze/sSC",
+    "tSC": "StoryCloze/tSC",
+    "sSC": "StoryCloze/sSC",
 }
 
 
@@ -40,9 +40,11 @@ def calculate_log_likelihood(text):
 # [setting: {evalset: result}]
 results: list[dict[str, str]] = []
 for setting in setting_column:
+    print(setting)
     result_dict = {"setting": setting}
     for evalset, path in evalset_path_dict.items():
         evalset_path = f"../experiment/evalset/{path}"
+        # TODO: save logits for analysis
         # result_path = f"../experiment/result/{path}"
         # os.makedirs(result_path, exist_ok=True)
 
