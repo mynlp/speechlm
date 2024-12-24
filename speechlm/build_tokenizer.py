@@ -2,7 +2,7 @@ import argparse
 import csv
 import os
 
-from tokenizers import Tokenizer, models, pre_tokenizers, trainers
+from tokenizers import Tokenizer, models, pre_tokenizers, processors, trainers
 from transformers import GPT2Tokenizer, PreTrainedTokenizerFast
 
 
@@ -40,18 +40,20 @@ def check_argv():
     return parser.parse_args()
 
 
+# TODO: Fix, replacing ID to Chineze characters, add <eos> to the end of each text
 def build_bpe_tokenizer(
     train_file: str,
     output_path: str,
     vocab_size: int,
 ):
+    # Maybe no need to prepare for GPT2Tokenizer
     default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
     default_tokenizer.save_pretrained(output_path)
     tokenizer = Tokenizer(models.BPE())
     tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
 
     trainer = trainers.BpeTrainer(
-        vocab_size=vocab_size,
+        vocab_size=vocab_size, special_tokens=["<unk>", "<pad>", "<eos>"]
     )
 
     with open(train_file, "r") as f:
@@ -66,24 +68,26 @@ def build_white_tokenizer(
     output_path: str,
     vocab_size: int,
 ):
-    # default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
-    # default_tokenizer.save_pretrained(output_path)
-    # clear merges.txt
-    # open(f"{output_path}/merges.txt", "w").close()
     vocab = {str(i): i for i in range(vocab_size)}
     n = len(vocab)
     vocab["<unk>"] = n
     vocab["<pad>"] = n + 1
+    vocab["<eos>"] = n + 2
     tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
     tokenizer.enable_padding(pad_id=n + 1, pad_token="<pad>")
-    tokenizer.add_special_tokens(["<unk>", "<pad>"])
+    tokenizer.add_special_tokens(["<unk>", "<pad>", "<eos>"])
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
+    tokenizer.post_processor = processors.TemplateProcessing(
+        single="$A <eos>",
+        pair="$A $B:1 <eos>",
+        special_tokens=[("<eos>", tokenizer.token_to_id("<eos>"))],
+    )
     hf_tokenizer = PreTrainedTokenizerFast(
         tokenizer_object=tokenizer,
         unk_token="<unk>",
         pad_token="<pad>",
+        eos_token="<eos>",
     )
-
     hf_tokenizer.save_pretrained(f"{output_path}")
 
 
