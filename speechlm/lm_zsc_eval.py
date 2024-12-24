@@ -1,4 +1,3 @@
-import argparse
 import os
 
 import pandas as pd
@@ -10,20 +9,7 @@ from transformers import (
     AutoTokenizer,
 )
 
-parser = argparse.ArgumentParser()
-# parser.add_argument(
-#     "--setting",
-#     default="word-128_dedup",
-#     choices=["pure", "phoneme", "word"],
-# )
-# parser.add_argument(
-#     "--evalset",
-#     default="blimp_dev",
-#     choices=["blimp_dev", "wuggy_dev", "prosaudit_dev", "tSC", "sSC"],
-# )
-parser.add_argument("--evalset_dir", default="../speechLM/experiment/evalset")
-parser.add_argument("--output_dir", default="../speechLM/experiment/result")
-args = parser.parse_args()
+os.makedirs("../experiment/result", exist_ok=True)
 
 tqdm.pandas()
 
@@ -56,16 +42,14 @@ results: list[dict[str, str]] = []
 for setting in setting_column:
     result_dict = {"setting": setting}
     for evalset, path in evalset_path_dict.items():
-        evalset_path = f"{args.evalset_dir}/{path}"
-        result_path = f"{args.output_dir}/{path}"
-        os.makedirs(result_path, exist_ok=True)
+        evalset_path = f"../experiment/evalset/{path}"
+        # result_path = f"../experiment/result/{path}"
+        # os.makedirs(result_path, exist_ok=True)
 
-        tokenizer_path = (
-            f"/work/gk77/k77035/speechLM/experiment/tokenizer/{setting}_space"
-        )
+        tokenizer_path = f"../experiment/tokenizer/{setting}_space"
         tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
 
-        model_path = f"/work/gk77/k77035/speechLM/experiment/models/{setting}_space"
+        model_path = f"../experiment/models/{setting}_space"
         config = AutoConfig.from_pretrained(model_path)
         model = AutoModelForCausalLM.from_pretrained(
             model_path,
@@ -73,7 +57,7 @@ for setting in setting_column:
         ).to("cuda")
         model.eval()
 
-        eval_csv = f"/work/gk77/k77035/speechLM/experiment/evalset/sLM21/lexical/dev/{setting}.csv"
+        eval_csv = f"{evalset_path}/{setting}.csv"
         df = pd.read_csv(eval_csv)
         df["log_likelihood"] = df["text"].progress_apply(calculate_log_likelihood)
 
@@ -90,4 +74,4 @@ for setting in setting_column:
 
 # write results to csv
 df = pd.DataFrame(results)
-df.to_csv(f"{args.output_dir}/result.csv", index=False)
+df.to_csv("../experiment/result/result.csv", index=False)
