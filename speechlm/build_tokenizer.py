@@ -31,11 +31,11 @@ def check_argv():
     )
     parser.add_argument(
         "--units_path",
-        default="/data/skando/speechLM/experiment/units/LibriSpeech/train-clean-100",
+        default="../experiment/units/LibriSpeech/train-clean-100",
     )
     parser.add_argument(
         "--output_path",
-        default="/data/skando/speechLM/experiment/tokenizer",
+        default="../experiment/tokenizer",
     )
     return parser.parse_args()
 
