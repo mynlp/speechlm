@@ -2,8 +2,14 @@ import argparse
 import csv
 import os
 
-from tokenizers import Tokenizer, models, pre_tokenizers, processors, trainers
-from transformers import GPT2Tokenizer, PreTrainedTokenizerFast
+from tokenizers import (
+    Tokenizer,
+    models,
+    pre_tokenizers,
+    processors,
+    trainers,
+)
+from transformers import PreTrainedTokenizerFast
 
 
 def check_argv():
@@ -27,7 +33,7 @@ def check_argv():
     parser.add_argument(
         "--bpe_vocab_size",
         type=int,
-        default="1024",
+        default="4096",
     )
     parser.add_argument(
         "--units_path",
@@ -40,28 +46,35 @@ def check_argv():
     return parser.parse_args()
 
 
-# TODO: Fix, replacing ID to Chineze characters, add <eos> to the end of each text
+def to_kanji(s: str) -> str:
+    return "".join([chr(0x4E00 + int(c) - 1) for c in s.split()])
+
+
 def build_bpe_tokenizer(
     train_file: str,
     output_path: str,
     vocab_size: int,
 ):
-    # Maybe no need to prepare for GPT2Tokenizer
-    default_tokenizer = GPT2Tokenizer.from_pretrained("facebook/opt-125m")
-    default_tokenizer.save_pretrained(output_path)
-    tokenizer = Tokenizer(models.BPE())
-    tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
-
+    tokenizer = Tokenizer(models.BPE(unk_token="<unk>"))
+    tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
     trainer = trainers.BpeTrainer(
         vocab_size=vocab_size, special_tokens=["<unk>", "<pad>", "<eos>"]
     )
-
     with open(train_file, "r") as f:
         reader = csv.DictReader(f)
-        texts = [row["text"].strip() for row in reader]
+        texts = [to_kanji(row["text"].strip()) for row in reader]
     tokenizer.train_from_iterator(texts, trainer)
-    tokenizer.model.save(f"{output_path}")
-    # tokenizer.save(f"{output_path}/tokenizer.json")
+    tokenizer.post_processor = processors.TemplateProcessing(
+        single="$A <eos>",
+        special_tokens=[("<eos>", tokenizer.token_to_id("<eos>"))],
+    )
+    hf_tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=tokenizer,
+        unk_token="<unk>",
+        pad_token="<pad>",
+        eos_token="<eos>",
+    )
+    hf_tokenizer.save_pretrained(f"{output_path}")
 
 
 def build_white_tokenizer(
@@ -79,7 +92,6 @@ def build_white_tokenizer(
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
     tokenizer.post_processor = processors.TemplateProcessing(
         single="$A <eos>",
-        pair="$A $B:1 <eos>",
         special_tokens=[("<eos>", tokenizer.token_to_id("<eos>"))],
     )
     hf_tokenizer = PreTrainedTokenizerFast(
@@ -92,7 +104,7 @@ def build_white_tokenizer(
 
 
 # for testing learned tokenizer
-def tokenize(tokenizer: GPT2Tokenizer, text: str):
+def tokenize(tokenizer, text: str):
     encoded_input = tokenizer(text)["input_ids"]
     return tokenizer.decode(encoded_input).split()
 
