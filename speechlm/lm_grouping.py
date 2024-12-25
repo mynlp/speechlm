@@ -413,6 +413,7 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
+    # TODO: Be sure to change discription that the sorting is performed beforehand.
     # Load dataset and sort by ID to ensure that the stories are contiguous
     # Later on, all the texts are concatenated and chunked in blocks of block_size
     # Sorting is important to ensure that the model can learn from contiguous texts
@@ -422,10 +423,23 @@ def main():
         cache_dir=model_args.cache_dir,
         token=model_args.token,
         delimiter="\t",
-    ).sort("id")
+    )  # NOTE: sorting has been removed!!
 
     # Ensure that the dataset is sorted by ID
     logger.info(raw_dataset["train"]["id"][:5])
+
+    if "bpe" in model_args.setting:
+        # Convert to kanji
+        def to_kanji(example) -> str:
+            return "".join([chr(0x4E00 + int(c) - 1) for c in example["text"].split()])
+
+        column_names = list(raw_dataset["train"].features)
+        raw_dataset = raw_dataset.map(
+            to_kanji,
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            desc="Converting to kanji",
+        )
 
     # See more about loading any type of standard or custom dataset (from files, python dict, pandas DataFrame, etc) at
     # https://huggingface.co/docs/datasets/loading_datasets.
