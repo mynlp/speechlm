@@ -9,11 +9,12 @@ from transformers import (
     AutoTokenizer,
 )
 
-os.makedirs("../experiment/result", exist_ok=True)
+os.makedirs("./experiment/result", exist_ok=True)
 
 tqdm.pandas()
 
-setting_column = [f"word-{2**i}_dedup" for i in range(7, 15)]
+unit_type = "word"
+setting_column = [f"{unit_type}-{2**i}_dedup" for i in range(7, 15)]
 evalset_path_dict = {
     "blimp_dev": "sLM21/syntactic/dev",
     "wuggy_dev": "sLM21/lexical/dev",
@@ -43,15 +44,15 @@ for setting in setting_column:
     print(setting)
     result_dict = {"setting": setting}
     for evalset, path in evalset_path_dict.items():
-        evalset_path = f"../experiment/evalset/{path}"
+        evalset_path = f"./experiment/evalset/{path}"
         # TODO: save logits for analysis
-        # result_path = f"../experiment/result/{path}"
-        # os.makedirs(result_path, exist_ok=True)
+        result_path = f"./experiment/result/{path}"
+        os.makedirs(result_path, exist_ok=True)
 
-        tokenizer_path = f"../experiment/tokenizer/{setting}_space"
+        tokenizer_path = f"./experiment/tokenizer/{setting}_space"
         tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
 
-        model_path = f"../experiment/models/{setting}_space"
+        model_path = f"./experiment/models/word-1epoch/{setting}_space"
         config = AutoConfig.from_pretrained(model_path)
         model = AutoModelForCausalLM.from_pretrained(
             model_path,
@@ -63,6 +64,10 @@ for setting in setting_column:
         df = pd.read_csv(eval_csv)
         df["log_likelihood"] = df["text"].progress_apply(calculate_log_likelihood)
 
+        result_csv = f"{result_path}/{setting}.csv"
+        with open(result_csv, "w") as f:
+            df["log_likelihood"].to_csv(f, index=False)
+
         log_likelihood = df["log_likelihood"].values
         correct_likelihoods = log_likelihood[::2]
         incorrect_likelihoods = log_likelihood[1::2]
@@ -72,8 +77,9 @@ for setting in setting_column:
             for correct, incorrect in zip(correct_likelihoods, incorrect_likelihoods)
         ]
         result_dict[evalset] = str(round(sum(result) / len(result), 2))
+        print(f"{evalset}\t{str(round(sum(result) / len(result), 2))}")
     results.append(result_dict)
 
 # write results to csv
 df = pd.DataFrame(results)
-df.to_csv("../experiment/result/result.csv", index=False)
+df.to_csv(f"./experiment/result/result-{unit_type}.csv", index=False)
