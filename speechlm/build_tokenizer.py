@@ -11,6 +11,10 @@ from tokenizers import (
 )
 from transformers import PreTrainedTokenizerFast
 
+OVER_SIZE_LIMIT = 200_000_000
+
+csv.field_size_limit(OVER_SIZE_LIMIT)
+
 
 def check_argv():
     parser = argparse.ArgumentParser()
@@ -33,11 +37,11 @@ def check_argv():
     parser.add_argument(
         "--bpe_vocab_size",
         type=int,
-        default="4096",
+        default="8192",
     )
     parser.add_argument(
         "--units_path",
-        default="../experiment/units/LibriSpeech/train-clean-100",
+        default="../experiment/units/LibriLight/small-segmented",
     )
     parser.add_argument(
         "--output_path",
@@ -47,7 +51,7 @@ def check_argv():
 
 
 def to_kanji(s: str) -> str:
-    return "".join([chr(0x4E00 + int(c) - 1) for c in s.split()])
+    return "".join([chr(0x4E00 + int(c)) for c in s.split()])
 
 
 def build_bpe_tokenizer(
