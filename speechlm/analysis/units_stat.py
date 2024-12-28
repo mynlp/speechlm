@@ -8,6 +8,10 @@ from tqdm import tqdm
 
 from speechlm.utils import get_logger
 
+OVER_SIZE_LIMIT = 200_000_000
+
+csv.field_size_limit(OVER_SIZE_LIMIT)
+
 
 def get_totals(units_path: Path) -> list[int]:
     totals: list[int] = []
@@ -48,7 +52,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--units_path",
-        default="../../experiment/units/LibriLight/large-segmented/merged",
+        default="../../experiment/units/LibriLight",
     )
     args = parser.parse_args()
     logger = get_logger()
