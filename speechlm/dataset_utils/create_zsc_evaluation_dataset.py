@@ -50,8 +50,6 @@ columns.append("text")
 for units_csv in units_path.iterdir():
     if "csv" not in units_csv.name:
         continue
-    if "dedup" not in units_csv.name:
-        continue
 
     output_path = output_dir / units_csv.name
 
