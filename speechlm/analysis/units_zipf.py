@@ -110,15 +110,15 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--units_path",
-        default="/data/skando/speechLM/experiment/units/LibriSpeech/train-clean-360",
+        default="../../experiment/units/LibriSpeech/train-clean-360",
     )
     parser.add_argument(
         "--alignment_path",
-        default="/data/skando/dataset/LibriSpeech-alignments/train-clean-360",
+        default="../../../dataset/LibriSpeech-alignments/train-clean-360",
     )
     parser.add_argument(
         "--output_path",
-        default="/data/skando/speechLM/speechlm/analysis/freq-plots/LibriSpeech/train-clean-360",
+        default="./freq-plots/LibriSpeech/train-clean-360",
     )
     args = parser.parse_args()
     main(args)

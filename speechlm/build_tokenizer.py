@@ -19,21 +19,15 @@ csv.field_size_limit(OVER_SIZE_LIMIT)
 def check_argv():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--setting",
+        "--tokenization",
         default="space",
         choices=["space", "bpe"],
     )
     parser.add_argument(
-        "--unit_type",
-        default="pure",
-        choices=["word", "phoneme", "pure"],
+        "--setting",
+        default="pure-2048",
+        help="setting of the unit (e.g. pure-2048, phoneme-128_dedup, word-gold)",
     )
-    parser.add_argument(
-        "--K",
-        type=int,
-        default="2048",
-    )
-    parser.add_argument("--dedup", action="store_true")
     parser.add_argument(
         "--bpe_vocab_size",
         type=int,
@@ -58,6 +52,7 @@ def build_bpe_tokenizer(
     train_file: str,
     output_path: str,
     vocab_size: int,
+    enable_kanji: bool = True,
 ):
     tokenizer = Tokenizer(models.BPE(unk_token="<unk>"))
     tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
@@ -66,7 +61,10 @@ def build_bpe_tokenizer(
     )
     with open(train_file, "r") as f:
         reader = csv.DictReader(f)
-        texts = [to_kanji(row["text"].strip()) for row in reader]
+        if enable_kanji:
+            texts = [to_kanji(row["text"].strip()) for row in reader]
+        else:
+            texts = [row["text"].strip() for row in reader]
     tokenizer.train_from_iterator(texts, trainer)
     tokenizer.post_processor = processors.TemplateProcessing(
         single="$A <eos>",
@@ -115,20 +113,19 @@ def tokenize(tokenizer, text: str):
 
 def main():
     args = check_argv()
-    if args.dedup:
-        setting = f"{args.unit_type}-{args.K}_dedup"
-    else:
-        setting = f"{args.unit_type}-{args.K}"
-    train_file = f"{args.units_path}/{setting}.csv"
-    if args.setting == "space":
-        output_path = f"{args.output_path}/{setting}_space"
-    else:
-        output_path = f"{args.output_path}/{setting}_bpe{args.bpe_vocab_size}"
-    os.makedirs(output_path, exist_ok=True)
-    if args.setting == "space":
-        build_white_tokenizer(output_path, args.K)
+    train_file = f"{args.units_path}/{args.setting}.csv"
+    if args.tokenization == "space":
+        unit_K = args.setting.split("-")
+        assert len(unit_K) == 2, "unit_type must be like '[unit_type]-[K]'"
+        K = unit_K[1]
+        output_path = f"{args.output_path}/{args.setting}_space"
+        os.makedirs(output_path, exist_ok=True)
+        build_white_tokenizer(output_path, K)
     else:  # "bpe"
-        build_bpe_tokenizer(train_file, output_path, args.bpe_vocab_size)
+        output_path = f"{args.output_path}/{args.setting}_bpe{args.bpe_vocab_size}"
+        os.makedirs(output_path, exist_ok=True)
+        enable_kanji = False if "gold" in args.setting else True
+        build_bpe_tokenizer(train_file, output_path, args.bpe_vocab_size, enable_kanji)
 
 
 if __name__ == "__main__":
