@@ -21,7 +21,7 @@ def test_space_tokenization_digits():
 
 def test_bpe_tokenization():
     tokenizer = AutoTokenizer.from_pretrained(
-        "./experiment/tokenizer/pure-2048_bpe8192"
+        "./experiment/tokenizer/pure-2048_bpe16384"
     )
     text = to_kanji("0 1 2 0")
     assert tokenize(tokenizer, text) == ["一", "丁", "丂", "一", "<eos>"]
@@ -29,7 +29,7 @@ def test_bpe_tokenization():
 
 def test_bpe_tokenization_merge():
     tokenizer = AutoTokenizer.from_pretrained(
-        "./experiment/tokenizer/pure-2048_bpe8192"
+        "./experiment/tokenizer/pure-2048_bpe16384"
     )
     text = to_kanji("1450 1450 0")
     assert tokenize(tokenizer, text) == ["厪厪", "一", "<eos>"]
@@ -45,7 +45,7 @@ def test_space_tokenization_unk():
 
 def test_bpe_tokenization_unk():
     tokenizer = AutoTokenizer.from_pretrained(
-        "./experiment/tokenizer/pure-2048_bpe8192"
+        "./experiment/tokenizer/pure-2048_bpe16384"
     )
     text = to_kanji("99999")
     assert tokenize(tokenizer, text) == ["<unk>", "<eos>"]
