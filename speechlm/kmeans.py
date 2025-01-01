@@ -234,6 +234,9 @@ def save_units(
 def train_kmeans(args: argparse.Namespace) -> None:
     logger.info("===Train Kmeans===")
     embedding_path = f"{args.kmeans_path}/embeddings-{args.setting}.npy"
+    boundary_dict = (
+        {} if args.setting == "pure" else read_boundary_file(args.boundary_path)
+    )
     if os.path.exists(embedding_path):
         logger.info("Embeddings found. Loading...")
         with open(embedding_path, mode="rb") as f:
@@ -247,7 +250,7 @@ def train_kmeans(args: argparse.Namespace) -> None:
             args.ssl_model,
             args.audio_path,
             audio_path_list,
-            args.boundary_path,
+            boundary_dict,
             args.layer,
             args.batch_size,
         )
@@ -255,8 +258,8 @@ def train_kmeans(args: argparse.Namespace) -> None:
         X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
         logger.info(X.shape)
         # TODO: control saving because it eats up too many memory (52GB at the largest (=pure)).
-        with open(embedding_path, mode="wb") as f:
-            pickle.dump(X, f)
+        # with open(embedding_path, mode="wb") as f:
+        #     pickle.dump(X, f)
 
     logger.info("Training Kmeans...")
     kmeans = get_km_model(n_clusters=args.K)
@@ -335,7 +338,7 @@ if __name__ == "__main__":
         "--setting",
         help="Setting to train kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
         default="pure",
-        choices=["pure", "phoneme", "syllable", "word"],
+        # choices=["pure", "phoneme", "syllable", "word"],
     )
     parser.add_argument(
         "--ssl_model",
