@@ -7,6 +7,7 @@ from pathlib import Path
 import soundfile as sf
 from tqdm import tqdm
 
+SECOND_THRESHOLD = 300
 unit_type = "phoneme"
 
 
@@ -21,8 +22,10 @@ def sample_boundaries(duration: float, distribution) -> str:
     # return str: "b1 b2 b3..."
     boundaries = ""
     b = 0
-    while b < duration:
+    while True:
         b += sample_from_distribution(distribution)
+        if b >= duration:
+            break
         boundaries += f"{str(b)} "
     return boundaries.strip()
 
@@ -31,8 +34,10 @@ def fixed_boundaries(duration: float, average: float) -> str:
     # return str: "b1 b2 b3..."
     boundaries = ""
     b = 0
-    while b < duration:
+    while True:
         b += average
+        if b >= duration:
+            break
         boundaries += f"{str(b)} "
     return boundaries.strip()
 
@@ -57,6 +62,8 @@ def main(args: argparse.Namespace):
     for audio_path in tqdm(list(Path(args.audio_root_path).glob("**/*.flac"))):
         audio, sr = sf.read(audio_path)
         duration = 1000 * len(audio) / sr  # (ms)
+        if duration > 1000 * SECOND_THRESHOLD:
+            continue
         if strategy == "sampled":
             boundaries = sample_boundaries(duration, distribution)
         else:  # strategy == "fixed"
