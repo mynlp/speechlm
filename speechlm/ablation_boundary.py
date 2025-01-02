@@ -43,7 +43,7 @@ def process_audio_file(args):
     audio_path, distribution, strategy, average = args
     try:
         audio, sr = sf.read(audio_path)
-        duration = 1000 * len(audio) / sr  # (ms)
+        duration = int(1000 * len(audio) / sr)  # (ms)
         if duration > 1000 * SECOND_THRESHOLD:
             return None
 
