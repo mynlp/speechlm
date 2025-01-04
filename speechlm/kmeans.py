@@ -7,6 +7,7 @@ import os
 import pickle
 from pathlib import Path
 
+import pandas as pd
 import torch
 import torchaudio
 from sklearn.cluster import MiniBatchKMeans
@@ -44,14 +45,23 @@ def get_km_model(
     )
 
 
-def read_boundary_file(boundary_path: str) -> dict[str, list[float]]:
+def read_boundary_file(
+    boundary_path: str, units_set: set[str] = set()
+) -> dict[str, list[float]]:
     boundary_dict: dict[str, list[float]] = {}
     with open(boundary_path) as f:
         for i, line in enumerate(f):
             if i == 0:
                 continue
             audio_path, boundary = line.split("\t")
-            boundary_dict[audio_path] = [float(b) for b in boundary.strip().split(" ")]
+            if Path(audio_path).name in units_set:
+                continue
+            if boundary.strip() == "":
+                boundary_dict[audio_path] = []
+            else:
+                boundary_dict[audio_path] = [
+                    float(b) for b in boundary.strip().split(" ")
+                ]
     return boundary_dict
 
 
@@ -202,8 +212,8 @@ def save_units(
     setting: str,
     audio_root_path: str,
     boundary_dict: dict[str, list[float]],
-    units_path: str,
-    units_dedup_path: str,
+    units_path: Path,
+    units_dedup_path: Path,
 ):
     def _dedup(text: str):
         # e.g. "a a a b b a a c" -> "a b a c"
@@ -275,12 +285,16 @@ def train_kmeans(args: argparse.Namespace) -> None:
 def inference_with_kmeans(args: argparse.Namespace):
     logger.info("===Inference with Kmeans===")
     os.makedirs(args.units_path, exist_ok=True)
-    units_path = f"{args.units_path}/{args.setting}-{args.K}.csv"
-    units_dedup_path = f"{args.units_path}/{args.setting}-{args.K}_dedup.csv"
-    with open(units_path, "w") as f:
-        f.write("id,text\n")
-    with open(units_dedup_path, "w") as f:
-        f.write("id,text\n")
+    units_path = Path(f"{args.units_path}/{args.setting}-{args.K}.csv")
+    units_dedup_path = Path(f"{args.units_path}/{args.setting}-{args.K}_dedup.csv")
+    if not units_path.exists():
+        with open(units_path, "w") as f:
+            f.write("id,text\n")
+        with open(units_dedup_path, "w") as f:
+            f.write("id,text\n")
+        units_set = set()
+    else:
+        units_set = set(pd.read_csv(units_path)["id"])
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
@@ -290,8 +304,11 @@ def inference_with_kmeans(args: argparse.Namespace):
         offset = 1
     base = 0
     pbar = tqdm(total=len(audio_path_list))
+    # TODO: enable boundary_dict in pure setting
     boundary_dict = (
-        {} if args.setting == "pure" else read_boundary_file(args.boundary_path)
+        {}
+        if args.setting == "pure"
+        else read_boundary_file(args.boundary_path, units_set)
     )
     while base < len(audio_path_list):
         audio_path_list_batch = audio_path_list[base : base + offset]
