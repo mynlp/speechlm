@@ -54,7 +54,7 @@ def read_boundary_file(
             if i == 0:
                 continue
             audio_path, boundary = line.split("\t")
-            if Path(audio_path).name in units_set:
+            if Path(audio_path).stem in units_set:
                 continue
             if boundary.strip() == "":
                 boundary_dict[audio_path] = []
