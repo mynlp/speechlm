@@ -22,7 +22,7 @@ def sample_boundaries(duration: float, distribution) -> str:
     b = 0
     while True:
         b += sample_from_distribution(distribution)
-        if b >= duration:
+        if b + 20 >= duration:
             break
         boundaries += f"{str(b)} "
     return boundaries.strip()
@@ -33,7 +33,7 @@ def fixed_boundaries(duration: float, average: float) -> str:
     b = 0
     while True:
         b += average
-        if b >= duration:
+        if b + 20 >= duration:
             break
         boundaries += f"{str(b)} "
     return boundaries.strip()
@@ -108,7 +108,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--n_process",
         type=int,
-        default=32,
+        default=64,
         help="Number of parallel processes to use.",
     )
     args = parser.parse_args()
