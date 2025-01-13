@@ -89,9 +89,8 @@ for setting in setting_column:
     result_dict = {"setting": setting}
     for evalset, path in evalset_path_dict.items():
         evalset_path = f"./experiment/evalset/{path}"
-        # TODO: save logits for analysis
-        result_path = f"./experiment/result/{path}"
-        os.makedirs(result_path, exist_ok=True)
+        logits_path = f"./experiment/result/{path}"
+        os.makedirs(logits_path, exist_ok=True)
 
         tokenizer = AutoTokenizer.from_pretrained(
             f"./experiment/tokenizer/{setting}_{args.tokenize_mode}"
@@ -111,7 +110,7 @@ for setting in setting_column:
         df = pd.read_csv(eval_csv)
         df["log_likelihood"] = df["text"].progress_apply(calculate_log_likelihood)
 
-        result_csv = f"{result_path}/{setting}.csv"
+        result_csv = f"{logits_path}/{setting}.csv"
         with open(result_csv, "w") as f:
             df["log_likelihood"].to_csv(f, index=False)
 
