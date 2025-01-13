@@ -75,7 +75,7 @@ def main(args: argparse.Namespace):
     boundary_path = Path(f"{args.output_boundary_path}/{args.setting}/boundaries.tsv")
     os.makedirs(boundary_path.parent, exist_ok=True)
 
-    audio_files = list(Path(args.audio_root_path).glob("**/*.flac"))
+    audio_files = list(Path(args.audio_root_path).glob("**/*.wav"))
 
     with Pool(processes=args.n_process) as pool:
         tasks = [

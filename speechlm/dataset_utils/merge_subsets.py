@@ -7,15 +7,22 @@ from tqdm import tqdm
 
 
 def replace_line(line: str) -> str:
-    # replace the last "," with "\t"
+    # aa,bb,0 1 2 -> "aa,bb",0 1 2
     id, units = line.rsplit(",", 1)
-    return f"{id}\t{units}"
+    if "," in id:
+        id = '"' + id + '"'
+    return f"{id},{units}"
 
 
 path = Path("../../experiment/units/LibriLight")
 
 
 unit_files = os.listdir(path / "medium-segmented/merged")
+unit_files = [
+    f"{setting}-16384{dedup}.csv"
+    for setting in ["phoneme-fixed", "phoneme-sampled", "word-fixed", "word-sampled"]
+    for dedup in ["", "_dedup"]
+]
 for unit_file in tqdm(unit_files):
     output_path = path / unit_file
     with open(output_path, "w") as f:
