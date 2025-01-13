@@ -1,3 +1,4 @@
+import argparse
 import os
 
 import pandas as pd
@@ -9,22 +10,65 @@ from transformers import (
     AutoTokenizer,
 )
 
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--unit_type",
+    default="pure",
+    choices=[
+        "pure",
+        "phoneme",
+        "word",
+        "phoneme-fixed",
+        "phoneme-sampled",
+        "word-fixed",
+        "word-sampled",
+    ],
+)
+parser.add_argument(
+    "--tokenize_mode",
+    default="space",
+    choices=["space", "bpe16384"],
+)
+parser.add_argument(
+    "--quarter",
+    default=None,
+    choices=[None, 1, 2, 3, 4],
+)
+args = parser.parse_args()
+
 os.makedirs("./experiment/result", exist_ok=True)
 
 tqdm.pandas()
 
-unit_type = "word"
-setting_column = [f"{unit_type}-{2**i}_dedup" for i in range(7, 15)]
+
+def to_kanji(text: str) -> str:
+    return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])
+
+
+if args.tokenize_mode == "space":
+    setting_column = [f"{args.unit_type}-{2**i}_dedup" for i in range(7, 15)]
+    # setting_column = [f"{args.unit_type}-16384_dedup"]
+else:  # bpe16384
+    setting_column = [
+        f"{args.unit_type}-{2**i}{dedup}"
+        for i in range(6, 10)
+        for dedup in ["", "_dedup"]
+    ]
+
 evalset_path_dict = {
-    "blimp_dev": "sLM21/syntactic/dev",
-    "wuggy_dev": "sLM21/lexical/dev",
-    "prosaudit_dev": "prosaudit/english/dev",
+    "blimp_test": "sLM21/syntactic/test",
+    "wuggy_test": "sLM21/lexical/test",
+    "prosaudit_test": "prosaudit/english/test",
     "tSC": "StoryCloze/tSC",
     "sSC": "StoryCloze/sSC",
 }
 
 
 def calculate_log_likelihood(text):
+    # If bpe, convert to kanji
+    if "bpe" in args.tokenize_mode:
+        text = to_kanji(text)
+
     # トークン化
     inputs = tokenizer(text, return_tensors="pt", truncation=True).to("cuda")
     input_ids = inputs["input_ids"]
@@ -49,10 +93,13 @@ for setting in setting_column:
         result_path = f"./experiment/result/{path}"
         os.makedirs(result_path, exist_ok=True)
 
-        tokenizer_path = f"./experiment/tokenizer/{setting}_space"
-        tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
+        tokenizer = AutoTokenizer.from_pretrained(
+            f"./experiment/tokenizer/{setting}_{args.tokenize_mode}"
+        )
 
-        model_path = f"./experiment/models/word-1epoch/{setting}_space"
+        model_path = f"./experiment/models/{setting}_{args.tokenize_mode}"
+        if args.quarter:
+            model_path += f"/checkpoint-quarter{args.quarter}"
         config = AutoConfig.from_pretrained(model_path)
         model = AutoModelForCausalLM.from_pretrained(
             model_path,
@@ -82,4 +129,7 @@ for setting in setting_column:
 
 # write results to csv
 df = pd.DataFrame(results)
-df.to_csv(f"./experiment/result/result-{unit_type}.csv", index=False)
+result_path = f"./experiment/result/result-{args.unit_type}-{args.tokenize_mode}.csv"
+if args.quarter:
+    result_path = result_path.replace(".csv", f"-quarter{args.quarter}.csv")
+df.to_csv(result_path, index=False)
