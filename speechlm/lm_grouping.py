@@ -33,6 +33,7 @@ import shutil
 import sys
 from dataclasses import dataclass, field
 from itertools import chain
+from pathlib import Path
 from time import localtime, strftime
 from typing import Optional
 
@@ -358,12 +359,13 @@ def main():
     else:
         model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
+    setting_with_tokenization = Path(training_args.output_dir).stem
     # Initialize wandb
     if training_args.report_to == ["wandb"]:
         wandb.init(
             project="speechlm",
             job_type="pretraining-grouping",
-            group=model_args.setting,
+            group=setting_with_tokenization,
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
 
@@ -413,33 +415,37 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
-    # TODO: Be sure to change discription that the sorting is performed beforehand.
-    # Load dataset and sort by ID to ensure that the stories are contiguous
-    # Later on, all the texts are concatenated and chunked in blocks of block_size
-    # Sorting is important to ensure that the model can learn from contiguous texts
+    # Load dataset. BE SURE TO SORT DATASET FILE (.csv) BY ID BEFOREHAND!
+    # Later on, all the texts are concatenated and chunked in blocks of block_size.
+    # Sorting is important to ensure that the model can learn from contiguous texts.
     raw_dataset = load_dataset(
         "csv",
         data_files=data_args.train_file,
         cache_dir=model_args.cache_dir,
         token=model_args.token,
-        delimiter="\t",
-    )  # NOTE: sorting has been removed!!
+        # delimiter="\t",
+    )
 
     # Ensure that the dataset is sorted by ID
     logger.info(raw_dataset["train"]["id"][:5])
 
-    if "bpe" in model_args.setting:
+    if "bpe" in model_args.tokenizer_name:
         # Convert to kanji
-        def to_kanji(example) -> str:
-            return "".join([chr(0x4E00 + int(c) - 1) for c in example["text"].split()])
+        def to_kanji(text: str) -> str:
+            return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])
 
-        column_names = list(raw_dataset["train"].features)
+        def to_kanji_batch(texts: list[str]) -> list[str]:
+            return [to_kanji(text) for text in texts]
+
         raw_dataset = raw_dataset.map(
-            to_kanji,
+            lambda x: {"text": to_kanji_batch(x["text"])},
             batched=True,
             num_proc=data_args.preprocessing_num_workers,
             desc="Converting to kanji",
         )
+
+        # Ensure that the dataset is converted to kanji
+        logger.info(raw_dataset["train"]["text"][:5])
 
     # See more about loading any type of standard or custom dataset (from files, python dict, pandas DataFrame, etc) at
     # https://huggingface.co/docs/datasets/loading_datasets.
@@ -520,6 +526,12 @@ def main():
     samples = [tokenized_datasets["train"][i] for i in range(4)]
     logger.info([len(x["input_ids"]) for x in samples])
     logger.info([tokenizer.decode(x["input_ids"][-5:]) for x in samples])
+
+    # Log the total number of tokens (excluding eos tokens)
+    if not training_args.do_train:
+        logger.info(
+            f"TOTAL TOKENS: {sum([len(x['input_ids']) - 1 for x in tokenized_datasets['train']])}"
+        )
 
     # Group texts in blocks of block_size
     block_size = data_args.block_size
