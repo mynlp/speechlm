@@ -32,7 +32,7 @@ parser.add_argument(
 parser.add_argument(
     "--quarter",
     default=None,
-    choices=[None, 1, 2, 3, 4],
+    choices=[None, "1", "2", "3", "4"],
 )
 args = parser.parse_args()
 
@@ -110,8 +110,10 @@ for setting in setting_column:
         df = pd.read_csv(eval_csv)
         df["log_likelihood"] = df["text"].progress_apply(calculate_log_likelihood)
 
-        result_csv = f"{logits_path}/{setting}.csv"
-        with open(result_csv, "w") as f:
+        logits_csv = f"{logits_path}/{setting}.csv"
+        if args.quarter:
+            logits_csv = logits_csv.replace(".csv", f"-quarter{args.quarter}.csv")
+        with open(logits_csv, "w") as f:
             df["log_likelihood"].to_csv(f, index=False)
 
         log_likelihood = df["log_likelihood"].values
