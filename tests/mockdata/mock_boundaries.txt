@@ -1,0 +1,2 @@
+path	boundary
+/path/to/audio.wav	120 140 260

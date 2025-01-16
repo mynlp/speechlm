@@ -19,6 +19,8 @@ from speechlm.utils import get_logger
 
 logger = get_logger()
 
+FRAME_MS = 20
+
 
 def get_km_model(
     n_clusters: int = 50,
@@ -45,35 +47,46 @@ def get_km_model(
     )
 
 
+def convert_to_feat_idx(b: int):
+    return int(b / FRAME_MS)
+
+
+def assert_nan_inf(x: torch.Tensor, audio_id: str):
+    assert not torch.isnan(x).any(), f"{audio_id}: features contain nan"
+    assert not torch.isinf(x).any(), f"{audio_id}: features contain inf"
+
+
 def read_boundary_file(
     boundary_path: str, units_set: set[str] = set()
-) -> dict[str, list[float]]:
-    boundary_dict: dict[str, list[float]] = {}
+) -> dict[str, list[int]]:
+    boundary_dict: dict[str, list[int]] = {}
     with open(boundary_path) as f:
         for i, line in enumerate(f):
             if i == 0:
                 continue
             audio_path, boundary = line.split("\t")
+            # force first boundary with `0`
+            boundary_dict[audio_path] = [0]
             if Path(audio_path).stem in units_set:
                 continue
-            if boundary.strip() == "":
-                boundary_dict[audio_path] = [0]
-            else:
-                boundary_dict[audio_path] = [
-                    float(b) for b in boundary.strip().split(" ")
+            if boundary.strip() != "":
+                boundary_dict[audio_path] += [
+                    int(b) for b in boundary.strip().split(" ")
                 ]
     return boundary_dict
 
 
-def convert_to_feat_idx(b: float):
-    return int(b / 20)
+def get_fixed_boundaries(width: int, length: int) -> list[int]:
+    # [0, width, 2 * width, 3 * width, ..., n * width]
+    # where n * width < length * FRAME_MS
+    # if no boundary, return [] (width => length * FRAME_MS)
+    return list(range(0, length * FRAME_MS, width))
 
 
+# TODO: Add stride parameter
 def extract_boundary_level_features(
-    features: torch.Tensor, boundaries: list[float]
+    features: torch.Tensor, boundaries: list[int]
 ) -> torch.Tensor:
-    if not boundaries:
-        return torch.zeros(0, features.size()[1])
     pooled_feature_list: list[torch.Tensor] = []
     idx_1 = 0
     for i in range(len(boundaries) - 1):
@@ -92,11 +105,6 @@ def extract_boundary_level_features(
     assert pooled_feature.nelement() != 0
     pooled_feature_list.append(pooled_feature)
     return torch.stack(pooled_feature_list)
-
-
-def assert_nan_inf(x: torch.Tensor, audio_id: str):
-    assert not torch.isnan(x).any(), f"{audio_id}: features contain nan"
-    assert not torch.isinf(x).any(), f"{audio_id}: features contain inf"
 
 
 class AudioDataset(Dataset):
@@ -135,9 +143,8 @@ def collate_fn(batch: torch.Tensor):
 def get_embeddings(
     setting: str,
     ssl_model: str,
-    audio_root_path: str,
     audio_path_list: list[Path],
-    boundary_dict: dict[str, list[float]],
+    boundary_dict: dict[str, list[int]],
     layer: int,
     batch_size: int,
     disable_log: bool = False,
@@ -172,18 +179,15 @@ def get_embeddings(
                 waveforms, lengths, layer
             )
 
-            if setting == "pure":
-                for audio_path, features, length in zip(
-                    audio_paths, features_batch[-1], length_batch
-                ):
+            for audio_path, features, length in zip(
+                audio_paths, features_batch[-1], length_batch
+            ):
+                if setting == "pure":
                     assert_nan_inf(features, audio_path.stem)
                     boundary_level_features_dict[audio_path] = features.cpu()[
                         : int(length.cpu())
                     ]
-            else:
-                for audio_path, features, length in zip(
-                    audio_paths, features_batch[-1], length_batch
-                ):
+                elif setting in ["phoneme", "syllable", "word"]:
                     boundaries = boundary_dict.get(str(audio_path), [])
                     if not boundaries:
                         logger.info(
@@ -198,6 +202,13 @@ def get_embeddings(
                         boundaries
                     ), audio_path.stem
                     boundary_level_features_dict[audio_path] = boundary_level_features
+                else:
+                    assert setting.startswith("fixed-")
+                    width = int(setting.split("-")[1].strip())
+                    boundaries = get_fixed_boundaries(width, int(length.cpu()))
+                    boundary_level_features = extract_boundary_level_features(
+                        features.cpu()[: int(length.cpu())], boundaries
+                    )
 
     # Enable log again
     if disable_log:
@@ -210,8 +221,7 @@ def save_units(
     kmeans: MiniBatchKMeans,
     X_dict: dict[Path, torch.Tensor],
     setting: str,
-    audio_root_path: str,
-    boundary_dict: dict[str, list[float]],
+    boundary_dict: dict[str, list[int]],
     units_path: Path,
     units_dedup_path: Path,
 ):
@@ -244,9 +254,7 @@ def save_units(
 def train_kmeans(args: argparse.Namespace) -> None:
     logger.info("===Train Kmeans===")
     embedding_path = f"{args.kmeans_path}/embeddings-{args.setting}.npy"
-    boundary_dict = (
-        {} if args.setting == "pure" else read_boundary_file(args.boundary_path)
-    )
+    boundary_dict = read_boundary_file(args.boundary_path) if args.boundary_path else {}
     if os.path.exists(embedding_path):
         logger.info("Embeddings found. Loading...")
         with open(embedding_path, mode="rb") as f:
@@ -258,7 +266,6 @@ def train_kmeans(args: argparse.Namespace) -> None:
         X_dict = get_embeddings(
             args.setting,
             args.ssl_model,
-            args.audio_path,
             audio_path_list,
             boundary_dict,
             args.layer,
@@ -303,6 +310,7 @@ def inference_with_kmeans(args: argparse.Namespace):
         if p.stem not in units_set:
             audio_path_list.append(p)
 
+    # TODO: fix this value
     offset = len(audio_path_list) // 100
     if offset == 0:
         offset = 1
@@ -310,16 +318,13 @@ def inference_with_kmeans(args: argparse.Namespace):
     pbar = tqdm(total=len(audio_path_list))
     # TODO: enable boundary_dict in pure setting
     boundary_dict = (
-        {}
-        if args.setting == "pure"
-        else read_boundary_file(args.boundary_path, units_set)
+        read_boundary_file(args.boundary_path, units_set) if args.boundary_path else {}
     )
     while base < len(audio_path_list):
         audio_path_list_batch = audio_path_list[base : base + offset]
         X_dict = get_embeddings(
             args.setting,
             args.ssl_model,
-            args.audio_path,
             audio_path_list_batch,
             boundary_dict,
             args.layer,
@@ -330,7 +335,6 @@ def inference_with_kmeans(args: argparse.Namespace):
             kmeans,
             X_dict,
             args.setting,
-            args.audio_path,
             boundary_dict,
             units_path,
             units_dedup_path,
@@ -357,7 +361,10 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--setting",
-        help="Setting to train kmeans. If you set either 'phoneme', 'syllable', or 'word', don't forget to specify --boundary_path properly.",
+        help=(
+            "Setting to train kmeans. If you set either `phoneme`, `syllable`, or `word`, don`t forget to specify --boundary_path properly."
+            "For fixed boundary setting, set `fixed-N` where N is the time (ms) of each boundary."
+        ),
         default="pure",
         # choices=["pure", "phoneme", "syllable", "word"],
     )
@@ -367,26 +374,23 @@ if __name__ == "__main__":
         default="hubert",
         choices=["hubert"],  # TODO
     )
-    # TODO: merge audio files (maybe it's sufficient to use only 100h dataset, which is the same setting as SyllableLM)
     parser.add_argument(
         "--audio_path",
-        help="path to the root directory where audio files for learning kmeans are stored",
+        help="path to the root directory of audio files for learning kmeans / inferring with kmeans",
         default="/work/gk77/k77035/dataset/LibriSpeech/train-clean-100",
+    )
+    parser.add_argument(
+        "--kmeans_path",
+        help="path to output / load kmeans model (.pickle)",
+        default="/work/gk77/k77035/speechLM/experiment/kmeans",
     )
     parser.add_argument(
         "--boundary_path",
         help="path to the root directory where the predicted boundary files are stored",
-        default="/work/gk77/k77035/speechLM/experiment/boundaries/librispeech/train-clean-100",
-    )
-    parser.add_argument(
-        "--kmeans_path",
-        help="path to output kmeans model (.pickle)",
-        default="/work/gk77/k77035/speechLM/experiment/kmeans",
     )
     parser.add_argument(
         "--units_path",
-        help="path to the root directory where to output units for pretraining LM",
-        default="/work/gk77/k77035/speechLM/experiment/units/librispeech/train-clean-100",
+        help="path to the root directory where to output units",
     )
     parser.add_argument(
         "--K", help="the number of clusters for K-means", default=2048, type=int
