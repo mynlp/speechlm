@@ -57,7 +57,7 @@ def read_boundary_file(
             if Path(audio_path).stem in units_set:
                 continue
             if boundary.strip() == "":
-                boundary_dict[audio_path] = []
+                boundary_dict[audio_path] = [0]
             else:
                 boundary_dict[audio_path] = [
                     float(b) for b in boundary.strip().split(" ")
@@ -298,8 +298,12 @@ def inference_with_kmeans(args: argparse.Namespace):
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
-    audio_path_list = list(Path(args.audio_path).glob(f"**/*.{args.extension}"))
-    offset = len(audio_path_list) // 1000
+    audio_path_list = []
+    for p in Path(args.audio_path).glob(f"**/*.{args.extension}"):
+        if p.stem not in units_set:
+            audio_path_list.append(p)
+
+    offset = len(audio_path_list) // 100
     if offset == 0:
         offset = 1
     base = 0
