@@ -204,11 +204,16 @@ def get_embeddings(
                     boundary_level_features_dict[audio_path] = boundary_level_features
                 else:
                     assert setting.startswith("fixed-")
-                    width = int(setting.split("-")[1].strip())
+                    width = int(setting.split("_")[1].strip())
                     boundaries = get_fixed_boundaries(width, int(length.cpu()))
                     boundary_level_features = extract_boundary_level_features(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
+                    assert_nan_inf(boundary_level_features, audio_path.stem)
+                    assert boundary_level_features.size()[0] == len(
+                        boundaries
+                    ), audio_path.stem
+                    boundary_level_features_dict[audio_path] = boundary_level_features
 
     # Enable log again
     if disable_log:
@@ -363,7 +368,7 @@ if __name__ == "__main__":
         "--setting",
         help=(
             "Setting to train kmeans. If you set either `phoneme`, `syllable`, or `word`, don`t forget to specify --boundary_path properly."
-            "For fixed boundary setting, set `fixed-N` where N is the time (ms) of each boundary."
+            "For fixed boundary setting, set `fixed_N` where N is the time (ms) of each boundary."
         ),
         default="pure",
         # choices=["pure", "phoneme", "syllable", "word"],
