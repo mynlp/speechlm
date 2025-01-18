@@ -203,7 +203,7 @@ def get_embeddings(
                     ), audio_path.stem
                     boundary_level_features_dict[audio_path] = boundary_level_features
                 else:
-                    assert setting.startswith("fixed-")
+                    assert setting.startswith("fixed_")
                     width = int(setting.split("_")[1].strip())
                     boundaries = get_fixed_boundaries(width, int(length.cpu()))
                     boundary_level_features = extract_boundary_level_features(
@@ -280,8 +280,8 @@ def train_kmeans(args: argparse.Namespace) -> None:
         X = torch.cat(list(X_dict.values()), dim=0).numpy().copy()
         logger.info(X.shape)
         # TODO: control saving because it eats up too many memory (52GB at the largest (=pure)).
-        # with open(embedding_path, mode="wb") as f:
-        #     pickle.dump(X, f)
+        with open(embedding_path, mode="wb") as f:
+            pickle.dump(X, f)
 
     logger.info("Training Kmeans...")
     kmeans = get_km_model(n_clusters=args.K)
