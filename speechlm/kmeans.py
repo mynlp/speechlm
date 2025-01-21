@@ -198,9 +198,9 @@ def get_embeddings(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
                     assert_nan_inf(boundary_level_features, audio_path.stem)
-                    assert boundary_level_features.size()[0] == len(
-                        boundaries
-                    ), audio_path.stem
+                    assert boundary_level_features.size()[0] == len(boundaries), (
+                        audio_path.stem
+                    )
                     boundary_level_features_dict[audio_path] = boundary_level_features
                 else:
                     assert setting.startswith("fixed_")
@@ -210,9 +210,9 @@ def get_embeddings(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
                     assert_nan_inf(boundary_level_features, audio_path.stem)
-                    assert boundary_level_features.size()[0] == len(
-                        boundaries
-                    ), audio_path.stem
+                    assert boundary_level_features.size()[0] == len(boundaries), (
+                        audio_path.stem
+                    )
                     boundary_level_features_dict[audio_path] = boundary_level_features
 
     # Enable log again
@@ -233,7 +233,7 @@ def save_units(
     def _dedup(text: str):
         # e.g. "a a a b b a a c" -> "a b a c"
         text_list = text.split()
-        dedup_text_list = []
+        dedup_text_list: list[str] = []
         for i, token in enumerate(text_list):
             if i == 0:
                 dedup_text_list.append(token)
@@ -242,18 +242,21 @@ def save_units(
         return " ".join(dedup_text_list)
 
     for audio_path, X in X_dict.items():
-        if setting == "pure":
-            clusters = kmeans.predict(X)
-        else:
+        if setting in ["phoneme", "syllable", "word"]:
             boundaries = boundary_dict.get(str(audio_path), [])
             if len(boundaries):
                 clusters = kmeans.predict(X)
             else:
                 clusters = []
+        else:  # pure or fixed
+            clusters = kmeans.predict(X)
         with open(units_path, "a") as f, open(units_dedup_path, "a") as g:
+            name = audio_path.stem
+            if "," in name:
+                name = '"' + name + '"'
             cluster_str = " ".join([str(c) for c in list(clusters)])
-            f.write(f"{audio_path.stem},{cluster_str}" + "\n")
-            g.write(f"{audio_path.stem},{_dedup(cluster_str)}" + "\n")
+            f.write(f"{name},{cluster_str}" + "\n")
+            g.write(f"{name},{_dedup(cluster_str)}" + "\n")
 
 
 def train_kmeans(args: argparse.Namespace) -> None:
@@ -304,21 +307,18 @@ def inference_with_kmeans(args: argparse.Namespace):
             f.write("id,text\n")
         with open(units_dedup_path, "w") as f:
             f.write("id,text\n")
-        units_set = set()
+        units_set: set[str] = set()
     else:
         units_set = set(pd.read_csv(units_path)["id"])
     logger.info(f"Extracting {args.setting} embeddings...")
     with open(f"{args.kmeans_path}/{args.setting}-{args.K}.pickle", mode="rb") as f:
         kmeans = pickle.load(f)
-    audio_path_list = []
+    audio_path_list: list[Path] = []
     for p in Path(args.audio_path).glob(f"**/*.{args.extension}"):
         if p.stem not in units_set:
             audio_path_list.append(p)
 
-    # TODO: fix this value
-    offset = len(audio_path_list) // 100
-    if offset == 0:
-        offset = 1
+    offset = 5000
     base = 0
     pbar = tqdm(total=len(audio_path_list))
     # TODO: enable boundary_dict in pure setting
