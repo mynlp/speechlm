@@ -317,8 +317,9 @@ def inference_with_kmeans(args: argparse.Namespace):
     for p in Path(args.audio_path).glob(f"**/*.{args.extension}"):
         if p.stem not in units_set:
             audio_path_list.append(p)
+    audio_path_list = sorted(audio_path_list)
 
-    offset = 5000
+    offset = 500
     base = 0
     pbar = tqdm(total=len(audio_path_list))
     # TODO: enable boundary_dict in pure setting
