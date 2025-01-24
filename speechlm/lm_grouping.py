@@ -38,6 +38,7 @@ from time import localtime, strftime
 from typing import Optional
 
 import datasets
+import evaluate
 import numpy as np
 import torch
 import transformers
@@ -54,9 +55,12 @@ from transformers import (
     TrainerControl,
     TrainerState,
     TrainingArguments,
+    get_inverse_sqrt_schedule,
+    is_torch_xla_available,
     set_seed,
 )
 from transformers.data.data_collator import default_data_collator
+from transformers.optimization import AdamW
 from transformers.trainer_utils import get_last_checkpoint
 from transformers.utils import send_example_telemetry
 from transformers.utils.versions import require_version
@@ -418,12 +422,16 @@ def main():
     # Load dataset. BE SURE TO SORT DATASET FILE (.csv) BY ID BEFOREHAND!
     # Later on, all the texts are concatenated and chunked in blocks of block_size.
     # Sorting is important to ensure that the model can learn from contiguous texts.
+    data_files: dict[str, str] = {}
+    if data_args.train_file is not None:
+        data_files["train"] = data_args.train_file
+    if data_args.validation_file is not None:
+        data_files["validation"] = data_args.validation_file
     raw_dataset = load_dataset(
         "csv",
-        data_files=data_args.train_file,
+        data_files=data_files,
         cache_dir=model_args.cache_dir,
         token=model_args.token,
-        # delimiter="\t",
     )
 
     # Ensure that the dataset is sorted by ID
@@ -497,7 +505,7 @@ def main():
     )
     n_params = sum({p.data_ptr(): p.numel() for p in model.parameters()}.values())
     logger.info(
-        f"Training new model from scratch - Total size={n_params/2**20:.2f}M params"
+        f"Training new model from scratch - Total size={n_params / 2**20:.2f}M params"
     )
 
     # We resize the embeddings only when necessary to avoid index errors. If you are creating a model from scratch
@@ -576,13 +584,49 @@ def main():
         max_train_samples = min(len(train_dataset), data_args.max_train_samples)
         train_dataset = train_dataset.select(range(max_train_samples))
 
+    if training_args.do_eval:
+        if "validation" not in tokenized_datasets:
+            raise ValueError("--do_eval requires a validation dataset")
+        eval_dataset = lm_datasets["validation"]
+        if data_args.max_eval_samples is not None:
+            max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
+            eval_dataset = eval_dataset.select(range(max_eval_samples))
+
+        def preprocess_logits_for_metrics(logits, labels):
+            if isinstance(logits, tuple):
+                # Depending on the model and config, logits may contain extra tensors,
+                # like past_key_values, but logits always come first
+                logits = logits[0]
+            return logits.argmax(dim=-1)
+
+        metric = evaluate.load("accuracy", cache_dir=model_args.cache_dir)
+
+        def compute_metrics(eval_preds):
+            preds, labels = eval_preds
+            # preds have the same shape as the labels, after the argmax(-1) has been calculated
+            # by preprocess_logits_for_metrics but we need to shift the labels
+            labels = labels[:, 1:].reshape(-1)
+            preds = preds[:, :-1].reshape(-1)
+            return metric.compute(predictions=preds, references=labels)
+
+    optimizer = AdamW(model.parameters(), lr=0.0005, betas=(0.9, 0.98))
+    scheduler = get_inverse_sqrt_schedule(optimizer, num_warmup_steps=4000)
+
     # Initialize our Trainer
     trainer = Trainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset,
+        eval_dataset=eval_dataset if training_args.do_eval else None,
         processing_class=tokenizer,
         data_collator=default_data_collator,
+        optimizers=(optimizer, scheduler),
+        compute_metrics=compute_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
+        preprocess_logits_for_metrics=preprocess_logits_for_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
     )
     trainer.add_callback(
         CustomSaveCallback(
@@ -614,6 +658,27 @@ def main():
         trainer.log_metrics("train", metrics)
         trainer.save_metrics("train", metrics)
         trainer.save_state()
+
+    # Evaluation
+    if training_args.do_eval:
+        logger.info("*** Evaluate ***")
+
+        metrics = trainer.evaluate()
+
+        max_eval_samples = (
+            data_args.max_eval_samples
+            if data_args.max_eval_samples is not None
+            else len(eval_dataset)
+        )
+        metrics["eval_samples"] = min(max_eval_samples, len(eval_dataset))
+        try:
+            perplexity = math.exp(metrics["eval_loss"])
+        except OverflowError:
+            perplexity = float("inf")
+        metrics["perplexity"] = perplexity
+
+        trainer.log_metrics("eval", metrics)
+        trainer.save_metrics("eval", metrics)
 
     # kwargs = {
     #     "finetuned_from": model_args.model_name_or_path,
