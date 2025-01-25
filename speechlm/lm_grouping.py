@@ -609,7 +609,8 @@ def main():
             preds = preds[:, :-1].reshape(-1)
             return metric.compute(predictions=preds, references=labels)
 
-    optimizer = AdamW(model.parameters(), lr=0.0005, betas=(0.9, 0.98))
+    params = filter(lambda x: x.requires_grad, model.parameters())
+    optimizer = AdamW(params, lr=0.0005, betas=(0.9, 0.98))
     scheduler = get_inverse_sqrt_schedule(optimizer, num_warmup_steps=4000)
 
     # Initialize our Trainer
