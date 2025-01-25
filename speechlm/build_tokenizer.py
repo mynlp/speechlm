@@ -117,7 +117,10 @@ def main():
     if args.tokenization == "space":
         unit_K = args.setting.split("-")
         assert len(unit_K) == 2, "unit_type must be like '[unit_type]-[K]'"
-        K = unit_K[1]
+        if "_" in unit_K[1]:
+            K = int(unit_K[1].split("_")[0])
+        else:
+            K = int(unit_K[1])
         output_path = f"{args.output_path}/{args.setting}_space"
         os.makedirs(output_path, exist_ok=True)
         build_white_tokenizer(output_path, K)
