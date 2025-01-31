@@ -15,24 +15,27 @@ def process_syl(syl):
     # Pick out 'sil' and 'sp'
     new_syl = []
     for s in syl:
-        if "sil" in s[0] and "sp" in s[2]:
+        # separate 'sil' and 'sp'
+        if "sil" in s[0]:
             assert s[0][0] == "sil"
             new_syl.append((["sil"], [], []))
-            if s[2][-1] != "sp":  # ignore corner case where sp is not at the end
-                new_syl.append((s[0][1:], s[1], s[2]))
-            else:
-                new_syl.append((s[0][1:], s[1], s[2][:-1]))
-                new_syl.append((["sp"], [], []))
-        elif "sil" in s[0]:
-            assert s[0][0] == "sil"
-            new_syl.append((["sil"], [], []))
-            new_syl.append((s[0][1:], s[1], s[2]))
-        elif "sp" in s[2]:
-            if s[2][-1] != "sp":  # ignore corner case where sp is not at the end
-                new_syl.append(s)
-            else:
-                new_syl.append((s[0], s[1], s[2][:-1]))
-                new_syl.append((["sp"], [], []))
+            # consider the rest
+            s = (s[0][1:], s[1], s[2])
+        if "sp" in s[0]:
+            for i, p in enumerate(s[0]):
+                if p == "sp":
+                    # separate at this point
+                    new_syl.append((s[0][: i + 1], [], []))
+                    # consider the rest
+                    s = (s[0][i + 1 :], s[1], s[2])
+                    break
+        if "sp" in s[2]:
+            for i, p in enumerate(s[2]):
+                if p == "sp":
+                    new_syl.append((s[0], s[1], s[2][:i]))
+                    new_syl.append((s[2][i:], [], []))
+                    break
+        # No 'sp' in s[2] -> No need to separate. Append as is.
         else:
             new_syl.append(s)
     return new_syl
@@ -77,9 +80,9 @@ def create_gold_units(alignment_path: str, boundary_path: str):
                 print(align_path)
                 continue
             phoneme_boundary = get_boundary_str(tg[1])
-            fw.write(f"{audio_path}\t{word_boundary}\n")
+            # fw.write(f"{audio_path}\t{word_boundary}\n")
             fs.write(f"{audio_path}\t{syllable_boundary}\n")
-            fp.write(f"{audio_path}\t{phoneme_boundary}\n")
+            # fp.write(f"{audio_path}\t{phoneme_boundary}\n")
 
 
 alignment_path = sys.argv[1]
