@@ -41,7 +41,6 @@ def get_syllable_boundary_str(annotations):
     phoneme_seq = " ".join(a.mark for a in annotations)
     syl = syllabify(phoneme_seq.split())
     processed_syl = process_syl(syl)
-    # print(processed_syl)
     phoneme_b_list = get_boundary_str(annotations).split()
     syllable_b_list = []
     idx = 0
