@@ -64,16 +64,21 @@ def create_gold_units(alignment_path: str, boundary_path: str):
         for align_path in tqdm(
             sorted(list(Path(alignment_path).glob("**/*.TextGrid")))
         ):
-            tg = textgrid.TextGrid.fromFile(align_path)
-            assert isinstance(tg, textgrid.TextGrid)
-            word_boundary = get_boundary_str(tg[0])
             audio_path = (
                 str(align_path).replace(".TextGrid", ".flac").replace("-alignments", "")
             )
-            fw.write(f"{audio_path}\t{word_boundary}\n")
-            syllable_boundary = get_syllable_boundary_str(tg[1])
-            fs.write(f"{audio_path}\t{syllable_boundary}\n")
+            tg = textgrid.TextGrid.fromFile(align_path)
+            assert isinstance(tg, textgrid.TextGrid)
+            word_boundary = get_boundary_str(tg[0])
+            try:
+                syllable_boundary = get_syllable_boundary_str(tg[1])
+            except ValueError:  # could not syllabify
+                print(audio_path)
+                print(align_path)
+                continue
             phoneme_boundary = get_boundary_str(tg[1])
+            fw.write(f"{audio_path}\t{word_boundary}\n")
+            fs.write(f"{audio_path}\t{syllable_boundary}\n")
             fp.write(f"{audio_path}\t{phoneme_boundary}\n")
 
 
