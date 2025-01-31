@@ -187,13 +187,9 @@ def get_embeddings(
                     boundary_level_features_dict[audio_path] = features.cpu()[
                         : int(length.cpu())
                     ]
-                elif setting in ["phoneme", "syllable", "word"]:
-                    boundaries = boundary_dict.get(str(audio_path), [])
-                    if not boundaries:
-                        logger.info(
-                            f"Boundary file not found, so skip this case: {audio_path}"
-                        )
-                        continue
+                if setting.startswith("fixed_"):
+                    width = int(setting.split("_")[1].strip())
+                    boundaries = get_fixed_boundaries(width, int(length.cpu()))
                     boundary_level_features = extract_boundary_level_features(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
@@ -202,10 +198,13 @@ def get_embeddings(
                         audio_path.stem
                     )
                     boundary_level_features_dict[audio_path] = boundary_level_features
-                else:
-                    assert setting.startswith("fixed_")
-                    width = int(setting.split("_")[1].strip())
-                    boundaries = get_fixed_boundaries(width, int(length.cpu()))
+                else:  # setting in ["phoneme", "phoneme-gold", "syllable", ...]:
+                    boundaries = boundary_dict.get(str(audio_path), [])
+                    if not boundaries:
+                        logger.info(
+                            f"Boundary file not found, so skip this case: {audio_path}"
+                        )
+                        continue
                     boundary_level_features = extract_boundary_level_features(
                         features.cpu()[: int(length.cpu())], boundaries
                     )
