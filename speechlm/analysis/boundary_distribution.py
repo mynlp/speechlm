@@ -10,7 +10,7 @@ import numpy as np
 args = sys.argv
 unit_type = args[1]
 boundary_path = Path(
-    f"../../experiment/boundaries/LibriSpeech/train-clean-100/{unit_type}/boundaries.tsv"
+    f"../../experiment/boundaries/LibriSpeech/train/train-clean-100/{unit_type}/boundaries.tsv"
 )
 
 print(unit_type)
