@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 import textgrid
@@ -76,8 +77,8 @@ def create_gold_units(alignment_path: str, boundary_path: str):
             fp.write(f"{audio_path}\t{phoneme_boundary}\n")
 
 
-alignment_path = "../../../dataset/LibriSpeech-alignments/train/train-clean-100"
-boundary_path = "../../experiment/boundaries/LibriSpeech/train/train-clean-100"
+alignment_path = sys.argv[1]
+boundary_path = sys.argv[2]
 
 os.makedirs(f"{boundary_path}/word-gold", exist_ok=True)
 os.makedirs(f"{boundary_path}/phoneme-gold", exist_ok=True)
