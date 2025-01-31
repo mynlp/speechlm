@@ -1,0 +1,3 @@
+[submodule "speechlm/dataset_utils/syllabify"]
+	path = speechlm/dataset_utils/syllabify
+	url = https://github.com/kylebgorman/syllabify.git
