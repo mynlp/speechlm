@@ -76,12 +76,8 @@ def create_gold_units(alignment_path: str, boundary_path: str):
             fp.write(f"{audio_path}\t{phoneme_boundary}\n")
 
 
-alignment_path = (
-    "/work/gk77/k77035/dataset/LibriSpeech-alignments/train/train-clean-100"
-)
-boundary_path = (
-    "/work/gk77/k77035/speechLM/experiment/boundaries/LibriSpeech/train-clean-100"
-)
+alignment_path = "../../../dataset/LibriSpeech-alignments/train/train-clean-100"
+boundary_path = "../../experiment/boundaries/LibriSpeech/train/train-clean-100"
 
 os.makedirs(f"{boundary_path}/word-gold", exist_ok=True)
 os.makedirs(f"{boundary_path}/phoneme-gold", exist_ok=True)
