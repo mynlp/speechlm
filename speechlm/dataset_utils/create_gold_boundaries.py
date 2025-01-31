@@ -53,9 +53,9 @@ def get_syllable_boundary_str(annotations):
 
 def create_gold_units(alignment_path: str, boundary_path: str):
     with (
-        open(f"{boundary_path}/word-gold/boundaries.csv", "w") as fw,
-        open(f"{boundary_path}/syllable-gold/boundaries.csv", "w") as fs,
-        open(f"{boundary_path}/phoneme-gold/boundaries.csv", "w") as fp,
+        open(f"{boundary_path}/word-gold/boundaries.tsv", "w") as fw,
+        open(f"{boundary_path}/syllable-gold/boundaries.tsv", "w") as fs,
+        open(f"{boundary_path}/phoneme-gold/boundaries.tsv", "w") as fp,
     ):
         fw.write("path\tboundary\n")
         fs.write("path\tboundary\n")
