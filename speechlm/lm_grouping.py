@@ -27,6 +27,7 @@ https://huggingface.co/models?filter=text-generation
 ### =========================================== ###
 
 import json
+import math
 import os
 import random
 import shutil
@@ -49,6 +50,7 @@ from transformers import (
     AutoConfig,
     AutoModelForCausalLM,
     AutoTokenizer,
+    EarlyStoppingCallback,
     HfArgumentParser,
     Trainer,
     TrainerCallback,
@@ -629,13 +631,14 @@ def main():
         if training_args.do_eval and not is_torch_xla_available()
         else None,
     )
-    trainer.add_callback(
-        CustomSaveCallback(
-            save_steps=training_args.save_steps,
-            tokenizer=tokenizer,
-            output_dir=training_args.output_dir,
-        )
-    )
+    # trainer.add_callback(
+    #     CustomSaveCallback(
+    #         save_steps=training_args.save_steps,
+    #         tokenizer=tokenizer,
+    #         output_dir=training_args.output_dir,
+    #     )
+    # )
+    trainer.add_callback(EarlyStoppingCallback(early_stopping_patience=10))
 
     # Training
     if training_args.do_train:
