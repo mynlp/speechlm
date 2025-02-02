@@ -35,10 +35,11 @@ def get_stats(args: argparse.Namespace, K: int, dedup: bool):
 
 
 def main(args: argparse.Namespace, logger: Logger):
-    with open(f"stats/{args.unit_type}.csv", "w") as f:
+    csv_path = Path(f"stats/{args.dataset_name}/{args.unit_type}.csv")
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(csv_path, "w") as f:
         f.write("K,dedup,total,avg\n")
-        # for K in tqdm([8]):
-        for K in tqdm([8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384]):
+        for K in tqdm([128, 256, 512, 1024, 2048, 4096, 8192, 16384]):
             f.write(get_stats(args, K, dedup=False))
             f.write(get_stats(args, K, dedup=True))
 
@@ -47,12 +48,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--unit_type",
-        default="pure",
-        choices=["word", "phoneme", "pure"],
+        default="fixed_20",
+        help="fixed_20, phoneme, syllable, word, ...",
     )
     parser.add_argument(
         "--units_path",
-        default="../../experiment/units/LibriLight",
+        default="../../experiment/units/LibriSpeech/train",
+    )
+    parser.add_argument(
+        "--dataset_name",
+        default="LibriSpeech",
     )
     args = parser.parse_args()
     logger = get_logger()
