@@ -26,11 +26,8 @@ https://huggingface.co/models?filter=text-generation
 # Change logs are trackable at https://github.com/mynlp/speechLM/commits/main/speechlm/lm.py
 ### =========================================== ###
 
-import json
 import math
 import os
-import random
-import shutil
 import sys
 from dataclasses import dataclass, field
 from itertools import chain
@@ -40,8 +37,6 @@ from typing import Optional
 
 import datasets
 import evaluate
-import numpy as np
-import torch
 import transformers
 from datasets import load_dataset
 from transformers import (
@@ -53,9 +48,6 @@ from transformers import (
     EarlyStoppingCallback,
     HfArgumentParser,
     Trainer,
-    TrainerCallback,
-    TrainerControl,
-    TrainerState,
     TrainingArguments,
     get_inverse_sqrt_schedule,
     is_torch_xla_available,
@@ -275,77 +267,6 @@ class DataTrainingArguments:
                     "json",
                     "txt",
                 ], "`validation_file` should be a csv, a json or a txt file."
-
-
-class CustomSaveCallback(TrainerCallback):
-    def __init__(self, save_steps, tokenizer, output_dir):
-        self.save_steps = save_steps
-        self.tokenizer = tokenizer
-        self.output_dir = output_dir
-        self.latest_save_path = None
-        self.quarter_steps = None
-
-    def on_train_begin(
-        self,
-        args: TrainingArguments,
-        state: TrainerState,
-        control: TrainerControl,
-        **kwargs,
-    ):
-        # 全体のステップ数から1/4ステップを計算
-        self.quarter_steps = state.max_steps // 4
-
-    def on_step_end(
-        self,
-        args: TrainingArguments,
-        state: TrainerState,
-        control: TrainerControl,
-        **kwargs,
-    ):
-        step = state.global_step
-
-        # 最新のモデルを save_steps ごとに保存し、古いものは削除
-        if step % self.save_steps == 0:
-            if self.latest_save_path:
-                shutil.rmtree(self.latest_save_path, ignore_errors=True)
-            self.latest_save_path = f"{self.output_dir}/checkpoint-{step}"
-            # kwargs["model"].save_pretrained(self.latest_save_path)
-            self._save_state(args, kwargs, state, self.latest_save_path)
-
-        # 全体の1/4のステップでモデルを保存 (保存したものは削除しない)
-        if self.quarter_steps and step % self.quarter_steps == 0:
-            quarter_num = step // self.quarter_steps
-            quarter_save_path = f"{self.output_dir}/checkpoint-quarter{quarter_num}"
-            # kwargs["model"].save_model(quarter_save_path)
-            self._save_state(args, kwargs, state, quarter_save_path)
-
-        return control
-
-    def _save_state(self, args, kwargs, state, save_path):
-        os.makedirs(save_path, exist_ok=True)
-        # TrainingArgumentsの保存
-        torch.save(args, os.path.join(save_path, "training_args.bin"))
-        # モデル、optimizer、scheduler、tokenizerを保存
-        kwargs["model"].save_pretrained(save_path)
-        torch.save(
-            kwargs["optimizer"].state_dict(), os.path.join(save_path, "optimizer.pt")
-        )
-        torch.save(
-            kwargs["lr_scheduler"].state_dict(), os.path.join(save_path, "scheduler.pt")
-        )
-        self.tokenizer.save_pretrained(save_path)
-        # trainer_stateの保存
-        trainer_state_dict = state.__dict__  # TrainerStateの辞書化
-        trainer_state_path = os.path.join(save_path, "trainer_state.json")
-        with open(trainer_state_path, "w") as f:
-            json.dump(trainer_state_dict, f, indent=4)
-        # rng_stateの保存 (乱数生成器の状態)
-        rng_state = {
-            "random_state": random.getstate(),
-            "numpy_state": np.random.get_state(),
-            "torch_state": torch.get_rng_state(),
-        }
-        torch.save(rng_state, os.path.join(save_path, "rng_state.bin"))
 
 
 def main():
@@ -631,13 +552,6 @@ def main():
         if training_args.do_eval and not is_torch_xla_available()
         else None,
     )
-    # trainer.add_callback(
-    #     CustomSaveCallback(
-    #         save_steps=training_args.save_steps,
-    #         tokenizer=tokenizer,
-    #         output_dir=training_args.output_dir,
-    #     )
-    # )
     trainer.add_callback(EarlyStoppingCallback(early_stopping_patience=10))
 
     # Training
