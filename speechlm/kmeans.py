@@ -71,7 +71,7 @@ def read_boundary_file(
                 continue
             if boundary.strip() != "":
                 boundary_dict[audio_path] += [
-                    int(b) for b in boundary.strip().split(" ")
+                    int(float(b)) for b in boundary.strip().split(" ")
                 ]
     return boundary_dict
 
