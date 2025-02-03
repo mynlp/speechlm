@@ -10,7 +10,7 @@ import numpy as np
 args = sys.argv
 unit_type = args[1]
 boundary_path = Path(
-    f"../../experiment/boundaries/LibriSpeech/train/train-clean-100/{unit_type}/boundaries.tsv"
+    f"../../experiment/boundaries/LibriSpeech/train/{unit_type}/boundaries.tsv"
 )
 
 print(unit_type)
@@ -55,11 +55,7 @@ print(f"median segment width: {median}")
 
 # plot x, y with line
 # plt.plot(x[:cut], y[:cut])
-if unit_type == "word":
-    # Skip odds because they have very few values
-    plt.plot(x[4:cut:2], y[4:cut:2])
-else:  # phoneme
-    plt.plot(x[:cut], y[:cut])
+plt.plot(x[:cut], y[:cut])
 plt.xlabel("Segment width")
 plt.ylabel("Probability")
 plt.title("Segment width distribution")
