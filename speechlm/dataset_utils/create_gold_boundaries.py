@@ -80,9 +80,9 @@ def create_gold_units(alignment_path: str, boundary_path: str):
                 print(align_path)
                 continue
             phoneme_boundary = get_boundary_str(tg[1])
-            # fw.write(f"{audio_path}\t{word_boundary}\n")
+            fw.write(f"{audio_path}\t{word_boundary}\n")
             fs.write(f"{audio_path}\t{syllable_boundary}\n")
-            # fp.write(f"{audio_path}\t{phoneme_boundary}\n")
+            fp.write(f"{audio_path}\t{phoneme_boundary}\n")
 
 
 alignment_path = sys.argv[1]
