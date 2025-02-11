@@ -1,5 +1,6 @@
 import argparse
 import os
+from pathlib import Path
 
 import pandas as pd
 import torch
@@ -13,16 +14,8 @@ from transformers import (
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--unit_type",
-    default="pure",
-    choices=[
-        "pure",
-        "phoneme",
-        "word",
-        "phoneme-fixed",
-        "phoneme-sampled",
-        "word-fixed",
-        "word-sampled",
-    ],
+    default="fixed_20",
+    help="fixed_20, phoneme, syllable, word, ...",
 )
 parser.add_argument(
     "--tokenize_mode",
@@ -30,9 +23,8 @@ parser.add_argument(
     choices=["space", "bpe16384"],
 )
 parser.add_argument(
-    "--quarter",
-    default=None,
-    choices=[None, "1", "2", "3", "4"],
+    "--seed",
+    default=0,
 )
 args = parser.parse_args()
 
@@ -46,8 +38,7 @@ def to_kanji(text: str) -> str:
 
 
 if args.tokenize_mode == "space":
-    setting_column = [f"{args.unit_type}-{2**i}_dedup" for i in range(7, 15)]
-    # setting_column = [f"{args.unit_type}-16384_dedup"]
+    setting_column = [f"{args.unit_type}-{2**i}_dedup" for i in range(7, 7 + 8)]
 else:  # bpe16384
     setting_column = [
         f"{args.unit_type}-{2**i}{dedup}"
@@ -89,16 +80,20 @@ for setting in setting_column:
     result_dict = {"setting": setting}
     for evalset, path in evalset_path_dict.items():
         evalset_path = f"./experiment/evalset/{path}"
-        logits_path = f"./experiment/result/{path}"
+        logits_path = f"./experiment/result/{path}/{args.seed}"
         os.makedirs(logits_path, exist_ok=True)
 
-        tokenizer = AutoTokenizer.from_pretrained(
-            f"./experiment/tokenizer/{setting}_{args.tokenize_mode}"
-        )
+        if args.tokenize_mode == "space":
+            K = int(setting.split("-")[1].split("_")[0])
+            tokenizer = AutoTokenizer.from_pretrained(
+                f"./experiment/tokenizer/{K}_{args.tokenize_mode}"
+            )
+        else:
+            tokenizer = AutoTokenizer.from_pretrained(
+                f"./experiment/tokenizer/{setting}_{args.tokenize_mode}"
+            )
 
-        model_path = f"./experiment/models/{setting}_{args.tokenize_mode}"
-        if args.quarter:
-            model_path += f"/checkpoint-quarter{args.quarter}"
+        model_path = f"./experiment/models/{args.seed}/{setting}_{args.tokenize_mode}"
         config = AutoConfig.from_pretrained(model_path)
         model = AutoModelForCausalLM.from_pretrained(
             model_path,
@@ -111,8 +106,6 @@ for setting in setting_column:
         df["log_likelihood"] = df["text"].progress_apply(calculate_log_likelihood)
 
         logits_csv = f"{logits_path}/{setting}.csv"
-        if args.quarter:
-            logits_csv = logits_csv.replace(".csv", f"-quarter{args.quarter}.csv")
         with open(logits_csv, "w") as f:
             df["log_likelihood"].to_csv(f, index=False)
 
@@ -124,13 +117,14 @@ for setting in setting_column:
             1 if correct > incorrect else 0
             for correct, incorrect in zip(correct_likelihoods, incorrect_likelihoods)
         ]
-        result_dict[evalset] = str(round(sum(result) / len(result), 2))
-        print(f"{evalset}\t{str(round(sum(result) / len(result), 2))}")
+        result_dict[evalset] = str(round(sum(result) / len(result), 4))
+        print(f"{evalset}\t{str(round(sum(result) / len(result), 4))}")
     results.append(result_dict)
 
 # write results to csv
 df = pd.DataFrame(results)
-result_path = f"./experiment/result/result-{args.unit_type}-{args.tokenize_mode}.csv"
-if args.quarter:
-    result_path = result_path.replace(".csv", f"-quarter{args.quarter}.csv")
+result_path = Path(
+    f"./experiment/result/{args.seed}/{args.unit_type}-{args.tokenize_mode}.csv"
+)
+result_path.parent.mkdir(parents=True, exist_ok=True)
 df.to_csv(result_path, index=False)
