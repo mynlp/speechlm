@@ -56,11 +56,6 @@ for dataset_name, group_num in dataset_num_mapping.items():
 
     # create evalset by concatenating units
     for units_csv in units_dir.iterdir():
-        if "csv" not in units_csv.name:
-            continue
-        if "fixed" not in units_csv.name:
-            continue
-
         output_path = output_dir / units_csv.name
 
         units_dict = {}

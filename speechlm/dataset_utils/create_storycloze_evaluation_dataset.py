@@ -26,8 +26,6 @@ for sc in ["tSC", "sSC"]:
     dataset_path = dataset_dir / sc
     output_path = output_dir / sc
     for units_csv in units_path.iterdir():
-        # if "fixed" not in units_csv.name:
-        #     continue
         df = pd.read_csv(units_csv)
         df["id"] = df["id"].map(normalize_id)
         df.sort_values("id", inplace=True)
