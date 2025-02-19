@@ -61,45 +61,50 @@ df_A = pd.read_csv("80-128.txt")
 df_B = pd.read_csv("20-128.txt")
 df_C = pd.read_csv("80-16384.txt")
 
-total_dA, total_dB, total_dC = 0, 0, 0
-n = 0
-for (_, A_cor), (_, B_cor), (_, C_cor), (_, A_incor), (_, B_incor), (_, C_incor) in zip(
-    df_A[::2].iterrows(),
-    df_B[::2].iterrows(),
-    df_C[::2].iterrows(),
-    df_A[1::2].iterrows(),
-    df_B[1::2].iterrows(),
-    df_C[1::2].iterrows(),
-):
-    if A_cor["frequency"] < 100:
-        continue
-    A_cor_kanji = to_kanji(A_cor["text"])
-    B_cor_kanji = to_kanji(B_cor["text"])
-    C_cor_kanji = to_kanji(C_cor["text"])
-    A_incor_kanji = to_kanji(A_incor["text"])
-    B_incor_kanji = to_kanji(B_incor["text"])
-    C_incor_kanji = to_kanji(C_incor["text"])
-    aligned_cor, aligned_incor, dA = edit_distance_alignment(A_cor_kanji, A_incor_kanji)
-    if dA > 3:
-        continue
-    n += 1
-    print(A_cor["filename"])
-    print(A_incor["filename"])
-    print(A_cor["phones"])
-    print(A_incor["phones"])
-    print(to_num(aligned_cor, 3))
-    print(to_num(aligned_incor, 3))
-    aligned_cor, aligned_incor, dB = edit_distance_alignment(B_cor_kanji, B_incor_kanji)
-    print(to_num(aligned_cor, 3))
-    print(to_num(aligned_incor, 3))
-    aligned_cor, aligned_incor, dC = edit_distance_alignment(C_cor_kanji, C_incor_kanji)
-    print(to_num(aligned_cor, 5))
-    print(to_num(aligned_incor, 5))
-    print()
-    # total_dA += dA
-    # total_dB += dB
-    # total_dC += dC
-
-# print("avg. edit distance (80-128)  : ", total_dA / n)
-# print("avg. edit distance (20-128)  : ", total_dB / n)
-# print("avg. edit distance (80-16384): ", total_dC / n)
+with open("cases_small_ed.txt", "w") as f:
+    for A_cor, B_cor, C_cor, A_incor, B_incor, C_incor in zip(
+        df_A[::2].iterrows(),
+        df_B[::2].iterrows(),
+        df_C[::2].iterrows(),
+        df_A[1::2].iterrows(),
+        df_B[1::2].iterrows(),
+        df_C[1::2].iterrows(),
+    ):
+        A_cor, B_cor, C_cor, A_incor, B_incor, C_incor = (
+            A_cor[1],
+            B_cor[1],
+            C_cor[1],
+            A_incor[1],
+            B_incor[1],
+            C_incor[1],
+        )
+        if A_cor["frequency"] < 100:
+            continue
+        A_cor_kanji = to_kanji(A_cor["text"])
+        B_cor_kanji = to_kanji(B_cor["text"])
+        C_cor_kanji = to_kanji(C_cor["text"])
+        A_incor_kanji = to_kanji(A_incor["text"])
+        B_incor_kanji = to_kanji(B_incor["text"])
+        C_incor_kanji = to_kanji(C_incor["text"])
+        aligned_cor, aligned_incor, dA = edit_distance_alignment(
+            A_cor_kanji, A_incor_kanji
+        )
+        if dA > 3:
+            continue
+        f.write(f"correct_filename:\t{A_cor['filename']}\n")
+        f.write(f"incorrect_filename:\t{A_incor['filename']}\n")
+        f.write(f"{A_cor['phones']}\n")
+        f.write(f"{A_incor['phones']}\n")
+        f.write(f"{to_num(aligned_cor, 3)}\n")
+        f.write(f"{to_num(aligned_incor, 3)}\n")
+        aligned_cor, aligned_incor, dB = edit_distance_alignment(
+            B_cor_kanji, B_incor_kanji
+        )
+        f.write(f"{to_num(aligned_cor, 3)}\n")
+        f.write(f"{to_num(aligned_incor, 3)}\n")
+        aligned_cor, aligned_incor, dC = edit_distance_alignment(
+            C_cor_kanji, C_incor_kanji
+        )
+        f.write(f"{to_num(aligned_cor, 3)}\n")
+        f.write(f"{to_num(aligned_incor, 3)}\n")
+        f.write("\n")
