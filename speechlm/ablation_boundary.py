@@ -28,17 +28,6 @@ def sample_boundaries(duration: float, distribution) -> str:
     return boundaries.strip()
 
 
-def fixed_boundaries(duration: float, average: float) -> str:
-    boundaries = ""
-    b = 0
-    while True:
-        b += average
-        if b + 20 >= duration:
-            break
-        boundaries += f"{str(b)} "
-    return boundaries.strip()
-
-
 def process_audio_file(args):
     audio_path, distribution, strategy, average = args
     try:
@@ -46,12 +35,7 @@ def process_audio_file(args):
         duration = int(1000 * len(audio) / sr)  # (ms)
         if duration > 1000 * SECOND_THRESHOLD:
             return None
-
-        if strategy == "sampled":
-            boundaries = sample_boundaries(duration, distribution)
-        else:  # strategy == "fixed"
-            boundaries = fixed_boundaries(duration, average)
-
+        boundaries = sample_boundaries(duration, distribution)
         return f"{audio_path}\t{boundaries.strip()}\n"
     except Exception:
         return None
@@ -94,8 +78,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--setting",
-        default="phoneme-fixed",
-        choices=["phoneme-fixed", "phoneme-sampled", "word-fixed", "word-sampled"],
+        default="phoneme-sampled",
+        choices=["phoneme-sampled", "word-sampled"],
     )
     parser.add_argument(
         "--audio_root_path",
