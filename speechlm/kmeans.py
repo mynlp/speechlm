@@ -404,7 +404,7 @@ if __name__ == "__main__":
         "--layer", help="layer of the SSL Transformer", default=9, type=int
     )
     parser.add_argument(
-        "--batch_size", help="batch size for loading audio files", default=32, type=int
+        "--batch_size", help="batch size for loading audio files", default=1, type=int
     )
     parser.add_argument(
         "--extension", help="audio file extension", default="flac", type=str
