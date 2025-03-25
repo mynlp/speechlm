@@ -23,3 +23,15 @@ def generate_aligned_path(
     return target_root_path / source_path.relative_to(source_root_path).with_suffix(
         extension
     )
+
+
+def dedup(text: str):
+    # e.g. "a a a b b a a c" -> "a b a c"
+    text_list = text.split()
+    dedup_text_list: list[str] = []
+    for i, token in enumerate(text_list):
+        if i == 0:
+            dedup_text_list.append(token)
+        elif dedup_text_list[-1] != token:
+            dedup_text_list.append(token)
+    return " ".join(dedup_text_list)

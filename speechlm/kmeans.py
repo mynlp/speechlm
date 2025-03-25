@@ -15,7 +15,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from speechlm.utils import get_logger
+from speechlm.utils import dedup, get_logger
 
 logger = get_logger()
 
@@ -229,17 +229,6 @@ def save_units(
     units_path: Path,
     units_dedup_path: Path,
 ):
-    def _dedup(text: str):
-        # e.g. "a a a b b a a c" -> "a b a c"
-        text_list = text.split()
-        dedup_text_list: list[str] = []
-        for i, token in enumerate(text_list):
-            if i == 0:
-                dedup_text_list.append(token)
-            elif dedup_text_list[-1] != token:
-                dedup_text_list.append(token)
-        return " ".join(dedup_text_list)
-
     for audio_path, X in X_dict.items():
         if setting in ["phoneme", "syllable", "word"]:
             boundaries = boundary_dict.get(str(audio_path), [])
@@ -255,7 +244,7 @@ def save_units(
                 name = '"' + name + '"'
             cluster_str = " ".join([str(c) for c in list(clusters)])
             f.write(f"{name},{cluster_str}" + "\n")
-            g.write(f"{name},{_dedup(cluster_str)}" + "\n")
+            g.write(f"{name},{dedup(cluster_str)}" + "\n")
 
 
 def train_kmeans(args: argparse.Namespace) -> None:
