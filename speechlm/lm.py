@@ -26,13 +26,17 @@ https://huggingface.co/models?filter=text-generation
 # Change logs are trackable at https://github.com/mynlp/speechLM/commits/main/speechlm/lm.py
 ### =========================================== ###
 
+import math
 import os
 import sys
 from dataclasses import dataclass, field
+from itertools import chain
+from pathlib import Path
 from time import localtime, strftime
 from typing import Optional
 
 import datasets
+import evaluate
 import transformers
 from datasets import load_dataset
 from transformers import (
@@ -41,20 +45,25 @@ from transformers import (
     AutoConfig,
     AutoModelForCausalLM,
     AutoTokenizer,
+    EarlyStoppingCallback,
     HfArgumentParser,
     Trainer,
     TrainingArguments,
+    get_inverse_sqrt_schedule,
+    is_torch_xla_available,
     set_seed,
 )
 from transformers.data.data_collator import (
     DataCollatorForLanguageModeling,
+    default_data_collator,
 )
+from transformers.optimization import AdamW
 from transformers.trainer_utils import get_last_checkpoint
 from transformers.utils import send_example_telemetry
 from transformers.utils.versions import require_version
 
 import wandb
-from speechlm.utils import get_logger
+from speechlm.utils import get_logger, to_kanji
 
 # Will error if the minimal version of Transformers is not installed. Remove at your own risks.
 # check_min_version("4.47.0.dev0")
@@ -82,7 +91,7 @@ class ModelArguments:
         metadata={"help": "Setting of LM training"},
     )
     model_type: Optional[str] = field(
-        default="opt",  # TODO: try deferenet model types if the time allows
+        default="opt",
         metadata={
             "help": "If training from scratch, pass a model type from the list: "
             + ", ".join(MODEL_TYPES)
@@ -213,7 +222,8 @@ class DataTrainingArguments:
             "help": (
                 "Optional input sequence length after tokenization. "
                 "The training dataset will be truncated in block of this size for training. "
-                "Default to the model max input length for single sentence inputs (take into account special tokens)."
+                "If None, will default to the model max input length for single sentence inputs (take into account special tokens)"
+                "and perform dynamic padding instead."
             )
         },
     )
@@ -280,12 +290,17 @@ def main():
     else:
         model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
+    setting_with_tokenization = Path(training_args.output_dir).stem
     # Initialize wandb
     if training_args.report_to == ["wandb"]:
+        if data_args.block_size is None:
+            job_type = "pretraining-dynamic-padding"
+        else:
+            job_type = "pretraining-grouping"
         wandb.init(
             project="speechlm",
-            job_type="pretraining",
-            group=model_args.setting,
+            job_type=job_type,
+            group=setting_with_tokenization,
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
 
@@ -335,22 +350,40 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
-    # Get the datasets: you can provide your own CSV/JSON/TXT training and evaluation files (see below)
-    #
-    # For CSV/JSON files, this script will use the column called 'text' or the first column if no column called
-    # 'text' is found. You can easily tweak this behavior (see below).
-    #
-    # In distributed training, the load_dataset function guarantee that only one local process can concurrently
-    # download the dataset.
+    # Load dataset. BE SURE TO SORT DATASET FILE (.csv) BY ID BEFOREHAND!
+    # Later on, all the texts are concatenated and chunked in blocks of block_size.
+    # Sorting is important to ensure that the model can learn from contiguous texts.
+    data_files: dict[str, str] = {}
+    if data_args.train_file is not None:
+        data_files["train"] = data_args.train_file
+    if data_args.validation_file is not None:
+        data_files["validation"] = data_args.validation_file
     raw_dataset = load_dataset(
         "csv",
-        data_files=data_args.train_file,
+        data_files=data_files,
         cache_dir=model_args.cache_dir,
         token=model_args.token,
-        delimiter="\t",
     )
 
-    logger.info(raw_dataset.keys())
+    # Ensure that the dataset is sorted by ID
+    logger.info(raw_dataset["train"]["id"][:5])
+
+    # If BPE, convert to kanji
+    if "bpe" in model_args.tokenizer_name:
+
+        def to_kanji_batch(texts: list[str]) -> list[str]:
+            return [to_kanji(text) for text in texts]
+
+        raw_dataset = raw_dataset.map(
+            lambda x: {"text": to_kanji_batch(x["text"])},
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            desc="Converting to kanji",
+        )
+
+        # Ensure that the dataset is converted to kanji
+        logger.info("Converted into kanji sequence.")
+        logger.info(raw_dataset["train"]["text"][:5])
 
     # See more about loading any type of standard or custom dataset (from files, python dict, pandas DataFrame, etc) at
     # https://huggingface.co/docs/datasets/loading_datasets.
@@ -414,44 +447,155 @@ def main():
         )
         model.resize_token_embeddings(len(tokenizer))
 
-    # Preprocessing the datasets.
     column_names = list(raw_dataset["train"].features)
 
-    def tokenize_function(example):
-        return tokenizer(
-            example["text"],
-            truncation=True,
-            max_length=data_args.block_size,
+    # Dynamic padding or Grouping texts
+    if data_args.block_size is None:
+        # Dynamic padding
+        block_size = config.max_position_embeddings
+
+        def tokenize_function(example):
+            return tokenizer(
+                example["text"],
+                truncation=True,
+                max_length=data_args.block_size,
+            )
+
+        tokenized_datasets = raw_dataset.map(
+            tokenize_function,
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            remove_columns=column_names,
+            desc="Running tokenizer on dataset with dynamic padding",
         )
 
-    tokenized_datasets = raw_dataset.map(
-        tokenize_function,
-        batched=True,
-        num_proc=data_args.preprocessing_num_workers,
-        remove_columns=column_names,
-        desc="Running tokenizer on dataset",
-    )
+        data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
 
-    data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
-    # For debugging: check data_collator
-    samples = [tokenized_datasets["train"][i] for i in range(32)]
-    logger.info([len(x["input_ids"]) for x in samples])
-    batch = data_collator(samples)
-    logger.info({k: v.shape for k, v in batch.items()})
+        # For debugging: Check data_collator
+        samples = [tokenized_datasets["train"][i] for i in range(32)]
+        logger.info([len(x["input_ids"]) for x in samples])
+        batch = data_collator(samples)
+        logger.info({k: v.shape for k, v in batch.items()})
 
-    train_dataset = tokenized_datasets["train"]
+        lm_datasets = tokenized_datasets
+
+    else:
+        # Grouping texts in blocks of block_size
+        block_size = data_args.block_size
+        logger.info(f"block_size={block_size}")
+
+        # Tokenize all the texts.
+        def tokenize_function(examples):
+            return tokenizer(examples["text"])
+
+        tokenized_datasets = raw_dataset.map(
+            tokenize_function,
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            remove_columns=column_names,
+            desc="Running tokenizer on dataset with grouping",
+        )
+
+        data_collator = default_data_collator
+
+        # For debugging: Ensure that the length before grouping is not constant and eos token exists
+        samples = [tokenized_datasets["train"][i] for i in range(4)]
+        logger.info([len(x["input_ids"]) for x in samples])
+        logger.info([tokenizer.decode(x["input_ids"][-5:]) for x in samples])
+
+        # Log the total number of tokens (excluding eos tokens)
+        if not training_args.do_train:
+            logger.info(
+                f"TOTAL TOKENS: {sum([len(x['input_ids']) - 1 for x in tokenized_datasets['train']])}"
+            )
+
+        def group_texts(examples):
+            # Concatenate all texts.
+            concatenated_examples = {
+                k: list(chain(*examples[k])) for k in examples.keys()
+            }
+            total_length = len(concatenated_examples[list(examples.keys())[0]])
+            # We drop the small remainder, and if the total_length < block_size  we exclude this batch and return an empty dict.
+            # We could add padding if the model supported it instead of this drop, you can customize this part to your needs.
+            total_length = (total_length // block_size) * block_size
+            # Split by chunks of max_len.
+            result = {
+                k: [t[i : i + block_size] for i in range(0, total_length, block_size)]
+                for k, t in concatenated_examples.items()
+            }
+            result["labels"] = result["input_ids"].copy()
+            return result
+
+        with training_args.main_process_first(desc="grouping texts together"):
+            if not data_args.streaming:
+                lm_datasets = tokenized_datasets.map(
+                    group_texts,
+                    batched=True,
+                    num_proc=data_args.preprocessing_num_workers,
+                    load_from_cache_file=not data_args.overwrite_cache,
+                    desc=f"Grouping texts in chunks of {block_size}",
+                )
+            else:
+                lm_datasets = tokenized_datasets.map(
+                    group_texts,
+                    batched=True,
+                )
+
+        # For debugging: Ensure that the length before grouping is fixed to block_size
+        samples = [lm_datasets["train"][i] for i in range(4)]
+        logger.info([len(x["input_ids"]) for x in samples])
+
+    train_dataset = lm_datasets["train"]
     if data_args.max_train_samples is not None:
         max_train_samples = min(len(train_dataset), data_args.max_train_samples)
         train_dataset = train_dataset.select(range(max_train_samples))
+
+    if training_args.do_eval:
+        if "validation" not in tokenized_datasets:
+            raise ValueError("--do_eval requires a validation dataset")
+        eval_dataset = lm_datasets["validation"]
+        if data_args.max_eval_samples is not None:
+            max_eval_samples = min(len(eval_dataset), data_args.max_eval_samples)
+            eval_dataset = eval_dataset.select(range(max_eval_samples))
+
+        def preprocess_logits_for_metrics(logits, labels):
+            if isinstance(logits, tuple):
+                # Depending on the model and config, logits may contain extra tensors,
+                # like past_key_values, but logits always come first
+                logits = logits[0]
+            return logits.argmax(dim=-1)
+
+        metric = evaluate.load("accuracy", cache_dir=model_args.cache_dir)
+
+        def compute_metrics(eval_preds):
+            preds, labels = eval_preds
+            # preds have the same shape as the labels, after the argmax(-1) has been calculated
+            # by preprocess_logits_for_metrics but we need to shift the labels
+            labels = labels[:, 1:].reshape(-1)
+            preds = preds[:, :-1].reshape(-1)
+            return metric.compute(predictions=preds, references=labels)
+
+    params = filter(lambda x: x.requires_grad, model.parameters())
+    optimizer = AdamW(params, lr=0.0005, betas=(0.9, 0.98))
+    scheduler = get_inverse_sqrt_schedule(optimizer, num_warmup_steps=4000)
 
     # Initialize our Trainer
     trainer = Trainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset,
+        eval_dataset=eval_dataset if training_args.do_eval else None,
         processing_class=tokenizer,
         data_collator=data_collator,
+        optimizers=(optimizer, scheduler),
+        compute_metrics=compute_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
+        preprocess_logits_for_metrics=preprocess_logits_for_metrics
+        if training_args.do_eval and not is_torch_xla_available()
+        else None,
     )
+    trainer.add_callback(EarlyStoppingCallback(early_stopping_patience=10))
 
     # Training
     if training_args.do_train:
@@ -475,6 +619,27 @@ def main():
         trainer.log_metrics("train", metrics)
         trainer.save_metrics("train", metrics)
         trainer.save_state()
+
+    # Evaluation
+    if training_args.do_eval:
+        logger.info("*** Evaluate ***")
+
+        metrics = trainer.evaluate()
+
+        max_eval_samples = (
+            data_args.max_eval_samples
+            if data_args.max_eval_samples is not None
+            else len(eval_dataset)
+        )
+        metrics["eval_samples"] = min(max_eval_samples, len(eval_dataset))
+        try:
+            perplexity = math.exp(metrics["eval_loss"])
+        except OverflowError:
+            perplexity = float("inf")
+        metrics["perplexity"] = perplexity
+
+        trainer.log_metrics("eval", metrics)
+        trainer.save_metrics("eval", metrics)
 
     # kwargs = {
     #     "finetuned_from": model_args.model_name_or_path,
