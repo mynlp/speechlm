@@ -11,6 +11,8 @@ from transformers import (
     AutoTokenizer,
 )
 
+from speechlm.utils import to_kanji
+
 parser = argparse.ArgumentParser()
 parser.add_argument(
     "--unit_type",
@@ -31,10 +33,6 @@ args = parser.parse_args()
 os.makedirs("./experiment/result", exist_ok=True)
 
 tqdm.pandas()
-
-
-def to_kanji(text: str) -> str:
-    return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])
 
 
 if args.tokenize_mode == "space":

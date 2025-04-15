@@ -1,9 +1,7 @@
 import numpy as np
 import pandas as pd
 
-
-def to_kanji(text: str) -> str:
-    return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])
+from speechlm.utils import to_kanji
 
 
 def to_num(text: str, digits: int) -> str:

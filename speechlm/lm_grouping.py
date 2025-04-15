@@ -60,7 +60,7 @@ from transformers.utils import send_example_telemetry
 from transformers.utils.versions import require_version
 
 import wandb
-from speechlm.utils import get_logger
+from speechlm.utils import get_logger, to_kanji
 
 # Will error if the minimal version of Transformers is not installed. Remove at your own risks.
 # check_min_version("4.47.0.dev0")
@@ -219,7 +219,8 @@ class DataTrainingArguments:
             "help": (
                 "Optional input sequence length after tokenization. "
                 "The training dataset will be truncated in block of this size for training. "
-                "Default to the model max input length for single sentence inputs (take into account special tokens)."
+                "If None, will default to the model max input length for single sentence inputs (take into account special tokens)"
+                "and perform dynamic padding instead."
             )
         },
     )
@@ -289,9 +290,13 @@ def main():
     setting_with_tokenization = Path(training_args.output_dir).stem
     # Initialize wandb
     if training_args.report_to == ["wandb"]:
+        if data_args.block_size is None:
+            job_type = "pretraining-dynamic-padding"
+        else:
+            job_type = "pretraining-grouping"
         wandb.init(
             project="speechlm",
-            job_type="pretraining-grouping",
+            job_type=job_type,
             group=setting_with_tokenization,
             name=strftime("%Y-%m-%d_%H:%M:%S", localtime()),
         )
@@ -360,10 +365,8 @@ def main():
     # Ensure that the dataset is sorted by ID
     logger.info(raw_dataset["train"]["id"][:5])
 
+    # If BPE, convert to kanji
     if "bpe" in model_args.tokenizer_name:
-        # Convert to kanji
-        def to_kanji(text: str) -> str:
-            return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])
 
         def to_kanji_batch(texts: list[str]) -> list[str]:
             return [to_kanji(text) for text in texts]
@@ -376,6 +379,7 @@ def main():
         )
 
         # Ensure that the dataset is converted to kanji
+        logger.info("Converted into kanji sequence.")
         logger.info(raw_dataset["train"]["text"][:5])
 
     # See more about loading any type of standard or custom dataset (from files, python dict, pandas DataFrame, etc) at
@@ -440,67 +444,99 @@ def main():
         )
         model.resize_token_embeddings(len(tokenizer))
 
-    # Tokenize all the texts.
-    def tokenize_function(examples):
-        return tokenizer(examples["text"])
-
     column_names = list(raw_dataset["train"].features)
-    tokenized_datasets = raw_dataset.map(
-        tokenize_function,
-        batched=True,
-        num_proc=data_args.preprocessing_num_workers,
-        remove_columns=column_names,
-        desc="Running tokenizer on dataset",
-    )
 
-    # Ensure that the length before grouping is not constant and eos token exists
-    samples = [tokenized_datasets["train"][i] for i in range(4)]
-    logger.info([len(x["input_ids"]) for x in samples])
-    logger.info([tokenizer.decode(x["input_ids"][-5:]) for x in samples])
+    # Dynamic padding or Grouping texts
+    if data_args.block_size is None:
+        # Dynamic padding
+        block_size = config.max_position_embeddings
 
-    # Log the total number of tokens (excluding eos tokens)
-    if not training_args.do_train:
-        logger.info(
-            f"TOTAL TOKENS: {sum([len(x['input_ids']) - 1 for x in tokenized_datasets['train']])}"
+        def tokenize_function(example):
+            return tokenizer(
+                example["text"],
+                truncation=True,
+                max_length=data_args.block_size,
+            )
+
+        tokenized_datasets = raw_dataset.map(
+            tokenize_function,
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            remove_columns=column_names,
+            desc="Running tokenizer on dataset with dynamic padding",
         )
 
-    # Group texts in blocks of block_size
-    block_size = data_args.block_size
-    logger.info(f"block_size={block_size}")
+        data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
 
-    def group_texts(examples):
-        # Concatenate all texts.
-        concatenated_examples = {k: list(chain(*examples[k])) for k in examples.keys()}
-        total_length = len(concatenated_examples[list(examples.keys())[0]])
-        # We drop the small remainder, and if the total_length < block_size  we exclude this batch and return an empty dict.
-        # We could add padding if the model supported it instead of this drop, you can customize this part to your needs.
-        total_length = (total_length // block_size) * block_size
-        # Split by chunks of max_len.
-        result = {
-            k: [t[i : i + block_size] for i in range(0, total_length, block_size)]
-            for k, t in concatenated_examples.items()
-        }
-        result["labels"] = result["input_ids"].copy()
-        return result
+        # For debugging: Check data_collator
+        samples = [tokenized_datasets["train"][i] for i in range(32)]
+        logger.info([len(x["input_ids"]) for x in samples])
+        batch = data_collator(samples)
+        logger.info({k: v.shape for k, v in batch.items()})
 
-    with training_args.main_process_first(desc="grouping texts together"):
-        if not data_args.streaming:
-            lm_datasets = tokenized_datasets.map(
-                group_texts,
-                batched=True,
-                num_proc=data_args.preprocessing_num_workers,
-                load_from_cache_file=not data_args.overwrite_cache,
-                desc=f"Grouping texts in chunks of {block_size}",
+    else:
+        # Grouping texts in blocks of block_size
+        block_size = data_args.block_size
+        logger.info(f"block_size={block_size}")
+
+        # Tokenize all the texts.
+        def tokenize_function(examples):
+            return tokenizer(examples["text"])
+
+        tokenized_datasets = raw_dataset.map(
+            tokenize_function,
+            batched=True,
+            num_proc=data_args.preprocessing_num_workers,
+            remove_columns=column_names,
+            desc="Running tokenizer on dataset with grouping",
+        )
+
+        # For debugging: Ensure that the length before grouping is not constant and eos token exists
+        samples = [tokenized_datasets["train"][i] for i in range(4)]
+        logger.info([len(x["input_ids"]) for x in samples])
+        logger.info([tokenizer.decode(x["input_ids"][-5:]) for x in samples])
+
+        # Log the total number of tokens (excluding eos tokens)
+        if not training_args.do_train:
+            logger.info(
+                f"TOTAL TOKENS: {sum([len(x['input_ids']) - 1 for x in tokenized_datasets['train']])}"
             )
-        else:
-            lm_datasets = tokenized_datasets.map(
-                group_texts,
-                batched=True,
-            )
 
-    # Ensure that the length before grouping is fixed to block_size
-    samples = [lm_datasets["train"][i] for i in range(4)]
-    logger.info([len(x["input_ids"]) for x in samples])
+        def group_texts(examples):
+            # Concatenate all texts.
+            concatenated_examples = {
+                k: list(chain(*examples[k])) for k in examples.keys()
+            }
+            total_length = len(concatenated_examples[list(examples.keys())[0]])
+            # We drop the small remainder, and if the total_length < block_size  we exclude this batch and return an empty dict.
+            # We could add padding if the model supported it instead of this drop, you can customize this part to your needs.
+            total_length = (total_length // block_size) * block_size
+            # Split by chunks of max_len.
+            result = {
+                k: [t[i : i + block_size] for i in range(0, total_length, block_size)]
+                for k, t in concatenated_examples.items()
+            }
+            result["labels"] = result["input_ids"].copy()
+            return result
+
+        with training_args.main_process_first(desc="grouping texts together"):
+            if not data_args.streaming:
+                lm_datasets = tokenized_datasets.map(
+                    group_texts,
+                    batched=True,
+                    num_proc=data_args.preprocessing_num_workers,
+                    load_from_cache_file=not data_args.overwrite_cache,
+                    desc=f"Grouping texts in chunks of {block_size}",
+                )
+            else:
+                lm_datasets = tokenized_datasets.map(
+                    group_texts,
+                    batched=True,
+                )
+
+        # For debugging: Ensure that the length before grouping is fixed to block_size
+        samples = [lm_datasets["train"][i] for i in range(4)]
+        logger.info([len(x["input_ids"]) for x in samples])
 
     train_dataset = lm_datasets["train"]
     if data_args.max_train_samples is not None:

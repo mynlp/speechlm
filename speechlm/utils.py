@@ -35,3 +35,7 @@ def dedup(text: str):
         elif dedup_text_list[-1] != token:
             dedup_text_list.append(token)
     return " ".join(dedup_text_list)
+
+
+def to_kanji(text: str) -> str:
+    return "".join([chr(0x4E00 + int(c)) for c in text.split(" ")])

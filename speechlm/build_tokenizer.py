@@ -12,6 +12,8 @@ from tokenizers import (
 )
 from transformers import PreTrainedTokenizerFast
 
+from speechlm.utils import to_kanji
+
 OVER_SIZE_LIMIT = 200_000_000
 
 csv.field_size_limit(OVER_SIZE_LIMIT)
@@ -35,10 +37,6 @@ def check_argv():
         help="path to the units file for training BPE tokenizer",
     )
     return parser.parse_args()
-
-
-def to_kanji(s: str) -> str:
-    return "".join([chr(0x4E00 + int(c)) for c in s.split()])
 
 
 def build_white_tokenizer(

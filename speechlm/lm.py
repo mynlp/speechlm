@@ -26,18 +26,13 @@ https://huggingface.co/models?filter=text-generation
 # Change logs are trackable at https://github.com/mynlp/speechLM/commits/main/speechlm/lm.py
 ### =========================================== ###
 
-import json
 import os
-import random
-import shutil
 import sys
 from dataclasses import dataclass, field
 from time import localtime, strftime
 from typing import Optional
 
 import datasets
-import numpy as np
-import torch
 import transformers
 from datasets import load_dataset
 from transformers import (
@@ -48,9 +43,6 @@ from transformers import (
     AutoTokenizer,
     HfArgumentParser,
     Trainer,
-    TrainerCallback,
-    TrainerControl,
-    TrainerState,
     TrainingArguments,
     set_seed,
 )
@@ -271,77 +263,6 @@ class DataTrainingArguments:
                 ], "`validation_file` should be a csv, a json or a txt file."
 
 
-class CustomSaveCallback(TrainerCallback):
-    def __init__(self, save_steps, tokenizer, output_dir):
-        self.save_steps = save_steps
-        self.tokenizer = tokenizer
-        self.output_dir = output_dir
-        self.latest_save_path = None
-        self.quarter_steps = None
-
-    def on_train_begin(
-        self,
-        args: TrainingArguments,
-        state: TrainerState,
-        control: TrainerControl,
-        **kwargs,
-    ):
-        # 全体のステップ数から1/4ステップを計算
-        self.quarter_steps = state.max_steps // 4
-
-    def on_step_end(
-        self,
-        args: TrainingArguments,
-        state: TrainerState,
-        control: TrainerControl,
-        **kwargs,
-    ):
-        step = state.global_step
-
-        # 最新のモデルを save_steps ごとに保存し、古いものは削除
-        if step % self.save_steps == 0:
-            if self.latest_save_path:
-                shutil.rmtree(self.latest_save_path, ignore_errors=True)
-            self.latest_save_path = f"{self.output_dir}/checkpoint-{step}"
-            # kwargs["model"].save_pretrained(self.latest_save_path)
-            self._save_state(args, kwargs, state, self.latest_save_path)
-
-        # 全体の1/4のステップでモデルを保存 (保存したものは削除しない)
-        if self.quarter_steps and step % self.quarter_steps == 0:
-            quarter_num = step // self.quarter_steps
-            quarter_save_path = f"{self.output_dir}/checkpoint-quarter{quarter_num}"
-            # kwargs["model"].save_model(quarter_save_path)
-            self._save_state(args, kwargs, state, quarter_save_path)
-
-        return control
-
-    def _save_state(self, args, kwargs, state, save_path):
-        os.makedirs(save_path, exist_ok=True)
-        # TrainingArgumentsの保存
-        torch.save(args, os.path.join(save_path, "training_args.bin"))
-        # モデル、optimizer、scheduler、tokenizerを保存
-        kwargs["model"].save_pretrained(save_path)
-        torch.save(
-            kwargs["optimizer"].state_dict(), os.path.join(save_path, "optimizer.pt")
-        )
-        torch.save(
-            kwargs["lr_scheduler"].state_dict(), os.path.join(save_path, "scheduler.pt")
-        )
-        self.tokenizer.save_pretrained(save_path)
-        # trainer_stateの保存
-        trainer_state_dict = state.__dict__  # TrainerStateの辞書化
-        trainer_state_path = os.path.join(save_path, "trainer_state.json")
-        with open(trainer_state_path, "w") as f:
-            json.dump(trainer_state_dict, f, indent=4)
-        # rng_stateの保存 (乱数生成器の状態)
-        rng_state = {
-            "random_state": random.getstate(),
-            "numpy_state": np.random.get_state(),
-            "torch_state": torch.get_rng_state(),
-        }
-        torch.save(rng_state, os.path.join(save_path, "rng_state.bin"))
-
-
 def main():
     # See all possible arguments in src/transformers/training_args.py
     # or by passing the --help flag to this script.
@@ -481,7 +402,7 @@ def main():
     )
     n_params = sum({p.data_ptr(): p.numel() for p in model.parameters()}.values())
     logger.info(
-        f"Training new model from scratch - Total size={n_params/2**20:.2f}M params"
+        f"Training new model from scratch - Total size={n_params / 2**20:.2f}M params"
     )
 
     # We resize the embeddings only when necessary to avoid index errors. If you are creating a model from scratch
@@ -495,14 +416,6 @@ def main():
 
     # Preprocessing the datasets.
     column_names = list(raw_dataset["train"].features)
-
-    # Tokenize all the texts.
-    # since this will be pickled to avoid _LazyModule error in Hasher force logger loading before tokenize_function
-    # tok_logger = transformers.utils.logging.get_logger(
-    #     "transformers.tokenization_utils_base"
-    # )
-
-    logger.info(f"block_size={data_args.block_size}")
 
     def tokenize_function(example):
         return tokenizer(
@@ -538,13 +451,6 @@ def main():
         train_dataset=train_dataset,
         processing_class=tokenizer,
         data_collator=data_collator,
-    )
-    trainer.add_callback(
-        CustomSaveCallback(
-            save_steps=training_args.save_steps,
-            tokenizer=tokenizer,
-            output_dir=training_args.output_dir,
-        )
     )
 
     # Training

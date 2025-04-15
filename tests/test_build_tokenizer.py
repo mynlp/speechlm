@@ -1,6 +1,7 @@
 from transformers import AutoTokenizer
 
-from speechlm.build_tokenizer import to_kanji, tokenize
+from speechlm.build_tokenizer import tokenize
+from speechlm.utils import to_kanji
 
 
 def test_space_tokenization():
