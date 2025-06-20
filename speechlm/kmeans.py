@@ -127,7 +127,11 @@ class AudioDataset(Dataset):
         dataset: list[tuple[Path, torch.Tensor]] = []
         for audio_path in tqdm(audio_path_list, disable=disable_log):
             waveform, sr = torchaudio.load(str(audio_path))
+            if len(waveform[0]) == 0:
+                logger.info(f"Empty audio file: {audio_path}")
+                continue
             if len(waveform[0]) > sr * self.SECOND_THRESHOLD:
+                logger.info(f"Too long audio file: {audio_path}")
                 continue
             dataset.append((audio_path, waveform[0]))
         return dataset
