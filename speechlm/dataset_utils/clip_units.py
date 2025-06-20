@@ -53,6 +53,12 @@ def clip_units_file(
     return clipped_unit_lines
 
 
+def dedup_line(line: str) -> str:
+    wav_id, units = line.split(",", 1)
+    deduped_units = dedup(units)
+    return f"{wav_id},{deduped_units}"
+
+
 def main():
     args = check_argv()
     os.makedirs(args.output_dir, exist_ok=True)
@@ -68,7 +74,7 @@ def main():
         f_dedup.write("id,text\n")
         for u in clipped_unit_lines:
             f.write(u + "\n")
-            f_dedup.write(dedup(u) + "\n")
+            f_dedup.write(dedup_line(u) + "\n")
 
 
 if __name__ == "__main__":

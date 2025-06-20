@@ -14,7 +14,7 @@ wheels/
 
 # Experiment-related files
 speechlm/libri-light/
-scripts/
+job/
 experiment/
 sandbox/
 nohup/
