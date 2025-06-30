@@ -20,6 +20,12 @@ def check_argv():
         type=float,
     )
     parser.add_argument(
+        "--segment_width",
+        default=20,
+        help="Length of the segment (in ms). The value should be a multiple of 20.",
+        type=int,
+    )
+    parser.add_argument(
         "--units_path",
         default="../../experiment/units/LJSpeech-1.1/wavs/fixed_20-128.csv",
         help="path to the units file to be processed",
@@ -32,23 +38,29 @@ def check_argv():
     return parser.parse_args()
 
 
-def clip_units(units: str, clip_length: float) -> str:
+def clip_units(units: str, units_per_clip_length: int) -> str:
     unit_list = units.strip().split(" ")
-    return " ".join(unit_list[: 50 * clip_length])
+    return " ".join(unit_list[:units_per_clip_length])
 
 
 def clip_units_file(
-    units_path: str, min_length: float, clip_length: float
+    units_path: str, min_length: float, clip_length: float, segment_width: int
 ) -> list[str]:
+    def _units_per_length(length: float) -> int:
+        """Calculate the number of units per given length in seconds."""
+        return int(length * 1000 / segment_width)
+
     clipped_unit_lines = []
+    units_per_min_length = _units_per_length(min_length)
+    units_per_clip_length = _units_per_length(clip_length)
     with open(units_path) as f:
         for line in f:
             if line.startswith("id,text"):
                 continue
             wav_id, units = line.split(",")
-            if len(units.split(" ")) <= int(50 * min_length):
+            if len(units.split(" ")) <= units_per_min_length:
                 continue
-            clipped_units = clip_units(units, clip_length)
+            clipped_units = clip_units(units, units_per_clip_length)
             clipped_unit_lines.append(f"{wav_id},{clipped_units}")
     return clipped_unit_lines
 
@@ -64,7 +76,7 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
     filename = Path(args.units_path).stem
     clipped_unit_lines = clip_units_file(
-        args.units_path, args.min_length, args.clip_length
+        args.units_path, args.min_length, args.clip_length, args.segment_width
     )
     with (
         open(f"{args.output_dir}/{filename}.csv", mode="w") as f,
