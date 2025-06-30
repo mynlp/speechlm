@@ -38,6 +38,18 @@ parser.add_argument(
     help="path to the LM model for predicting continuation",
 )
 parser.add_argument(
+    "--max_new_tokens",
+    type=int,
+    default=1000,
+    help="maximum number of new tokens to generate",
+)
+parser.add_argument(
+    "--temperature",
+    type=float,
+    default=1.0,
+    help="temperature for sampling",
+)
+parser.add_argument(
     "--units_path",
     default="../../experiment/units/LJSpeech-1.1/clipped/fixed_20-128_dedup.csv",
     help="path to the units file to make continuation",
@@ -62,16 +74,25 @@ model = AutoModelForCausalLM.from_pretrained(
 model.eval()
 
 
-def predict_continuation(text):
-    inputs = tokenizer(text, return_tensors="pt", truncation=True).to("cuda")
+def predict_continuation(text: str, max_new_tokens: int, temperature: float) -> str:
+    inputs = tokenizer(text, return_tensors="pt", add_special_tokens=False).to("cuda")
     with torch.no_grad():
-        generated_ids = model.generate(inputs.input_ids, max_new_tokens=100)
-    return tokenizer.batch_decode(generated_ids)[0]
+        generated_ids = model.generate(
+            inputs.input_ids,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            do_sample=True,
+            eos_token_id=tokenizer.eos_token_id,
+        )
+    return tokenizer.decode(generated_ids.sequences[0])
 
 
 df = pd.read_csv(args.units_path)
 wav_ids = extract_ids(args.ids_path)
-filtered_df = df.loc[df["id"].isin(wav_ids)].copy()
-filtered_df["continuation"] = filtered_df["text"].progress_apply(predict_continuation)
+df_filtered = df.loc[df["id"].isin(wav_ids)].copy()
+df_filtered.rename(columns={"text": "clipped_text"}, inplace=True)
+df_filtered["continuation"] = df_filtered["clipped_text"].progress_apply(
+    lambda x: predict_continuation(x, args.max_new_tokens, args.temperature)
+)
 with open(args.output_path, "w") as f:
-    filtered_df.to_csv(f, index=False)
+    df_filtered.to_csv(f, index=False)
