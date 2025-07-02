@@ -38,7 +38,7 @@ parser.add_argument(
     help="path to the LM model for predicting continuation",
 )
 parser.add_argument(
-    "--max_new_tokens",
+    "--max_length",
     type=int,
     default=1000,
     help="maximum number of new tokens to generate",
@@ -74,17 +74,17 @@ model = AutoModelForCausalLM.from_pretrained(
 model.eval()
 
 
-def predict_continuation(text: str, max_new_tokens: int, temperature: float) -> str:
+def predict_continuation(text: str, max_length: int, temperature: float) -> str:
     inputs = tokenizer(text, return_tensors="pt", add_special_tokens=False).to("cuda")
     with torch.no_grad():
         generated_ids = model.generate(
             inputs.input_ids,
-            max_new_tokens=max_new_tokens,
+            max_length=max_length,
             temperature=temperature,
             do_sample=True,
-            eos_token_id=tokenizer.eos_token_id,
+            eos_token_id=None,  # Continue to generate after EOS token
         )
-    return tokenizer.decode(generated_ids.sequences[0])
+    return tokenizer.decode(generated_ids[0])
 
 
 df = pd.read_csv(args.units_path)
@@ -92,7 +92,7 @@ wav_ids = extract_ids(args.ids_path)
 df_filtered = df.loc[df["id"].isin(wav_ids)].copy()
 df_filtered.rename(columns={"text": "clipped_text"}, inplace=True)
 df_filtered["continuation"] = df_filtered["clipped_text"].progress_apply(
-    lambda x: predict_continuation(x, args.max_new_tokens, args.temperature)
+    lambda x: predict_continuation(x, args.max_length, args.temperature)
 )
 with open(args.output_path, "w") as f:
     df_filtered.to_csv(f, index=False)
